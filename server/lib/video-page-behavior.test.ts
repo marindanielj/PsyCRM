@@ -179,3 +179,65 @@ test('the therapist\'s room says the same in English, with the same turn-video-o
   opts.onConnection!('good')
   expect(h.el('net').hidden).toBe(true)
 })
+
+
+// ---- sound ----------------------------------------------------------------------------------------------------------
+
+test('pressing Entrar wakes the audio element inside the tap itself, before anything slower happens', async () => {
+  const h = harness(scriptOf(clientHtml), CLIENT_REPLIES)
+  let plays = 0
+  ;(h.el('audio') as unknown as { play: () => Promise<void> }).play = async () => { plays++ }
+  h.el('join').handlers.click!()
+  expect(plays).toBe(1) // synchronously, in the click: Safari only allows sound to start there
+})
+
+test('when the browser blocked the sound the client gets a button that starts it, and the message goes away', async () => {
+  const h = harness(scriptOf(clientHtml), CLIENT_REPLIES)
+  h.el('join').handlers.click!()
+  await tick()
+  let resumed = 0
+  h.joinCalls[0]!.resolve({ leave() {}, setMuted() {}, setCamera: async () => {}, resumeAudio: async () => { resumed++; return true } })
+  await tick()
+  expect(h.el('snd').hidden).toBe(true)
+  h.joinCalls[0]!.opts.onAudioBlocked!()
+  expect(h.el('snd').hidden).toBe(false)
+  h.el('sndbtn').onclick!()
+  await tick()
+  expect(resumed).toBe(1)
+  expect(h.el('snd').hidden).toBe(true)
+})
+
+test('the two level meters follow what the call receives', async () => {
+  const h = harness(scriptOf(clientHtml), CLIENT_REPLIES)
+  h.el('join').handlers.click!()
+  await tick()
+  const opts = h.joinCalls[0]!.opts
+  opts.onVolume!('me', 0.3)
+  opts.onVolume!('peer', 0.8)
+  expect(Number(h.el('vme').value)).toBe(0.3)
+  expect(Number(h.el('vpeer').value)).toBe(0.8)
+})
+
+test('the therapist\'s room has the same sound button and meters', async () => {
+  const html = renderVideoRoomPage({ title: 'T', base: '/api/loc/l/video/appointments/a', nonce: 'n', startsLabel: 'x' })
+  const VIDEO = { link: '/v/x', waiting: false, admitted: false, ended: false, consentSigned: true, clientConfirmation: null, window: { state: 'open', opensAt: new Date().toISOString(), closesAt: new Date().toISOString() } }
+  const h = harness(scriptOf(html), (url) => (url.endsWith('/video/join') ? { ok: true, meeting: {}, attendee: {} } : { ok: true, video: VIDEO }))
+  await tick()
+  let plays = 0
+  ;(h.el('audio') as unknown as { play: () => Promise<void> }).play = async () => { plays++ }
+  h.el('open').onclick!()
+  expect(plays).toBe(1)
+  await tick()
+  let resumed = 0
+  h.joinCalls[0]!.resolve({ leave() {}, setMuted() {}, setCamera: async () => {}, resumeAudio: async () => { resumed++; return true } })
+  await tick()
+  const opts = h.joinCalls[0]!.opts
+  opts.onAudioBlocked!()
+  expect(h.el('snd').hidden).toBe(false)
+  h.el('sndbtn').onclick!()
+  await tick()
+  expect(resumed).toBe(1)
+  expect(h.el('snd').hidden).toBe(true)
+  opts.onVolume!('me', 0.5)
+  expect(Number(h.el('vme').value)).toBe(0.5)
+})

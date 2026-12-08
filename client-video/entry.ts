@@ -26,6 +26,16 @@ export interface JoinOptions {
    * `good`: back to normal. Without this the person sees frozen video and no explanation.
    */
   onConnection?: (state: 'good' | 'poor' | 'reconnecting') => void
+  /**
+   * The browser refused to play the other person's sound (Safari, above all on iPhone, only lets sound start inside a tap).
+   * The page should offer a button that calls `resumeAudio()` on the handle: that tap is what unblocks it.
+   */
+  onAudioBlocked?: () => void
+  /**
+   * How loud each side is AS CHIME'S SERVERS RECEIVE IT (0 to 1): `me` is our own microphone as the call hears it,
+   * `peer` the other person. If `me` stays flat while we speak, our voice is not reaching the call at all.
+   */
+  onVolume?: (who: 'me' | 'peer', level: number) => void
   /** The connection has been poor for a while: sending video is likely what is starving the audio. The page may offer to turn the camera off. */
   onSuggestStopVideo?: () => void
   /** No camera or microphone could be used (permission denied, none present). */
@@ -33,6 +43,8 @@ export interface JoinOptions {
 }
 
 export interface CallHandle {
+  /** Call from a tap: starts the other person's sound where the browser had blocked it. True when it plays. */
+  resumeAudio(): Promise<boolean>
   leave(): void
   setMuted(muted: boolean): void
   setCamera(on: boolean): Promise<void>
@@ -113,17 +125,24 @@ async function startCall(o: JoinOptions): Promise<CallHandle> {
     },
   })
   // Who else is in the room, so the page can say "waiting for the other person" instead of showing a black panel.
+  const peerVolume = (_id: string, volume: number | null) => o.onVolume?.('peer', volume ?? 0)
   av.realtimeSubscribeToAttendeeIdPresence((attendeeId, present) => {
     if (attendeeId === selfId) return
+    if (present && !others.has(attendeeId)) av.realtimeSubscribeToVolumeIndicator(attendeeId, peerVolume)
+    if (!present && others.has(attendeeId)) av.realtimeUnsubscribeFromVolumeIndicator(attendeeId, peerVolume)
     if (present) others.add(attendeeId)
     else others.delete(attendeeId)
     o.onPeer?.(others.size > 0)
   })
+  // Our own level, as measured by Chime on what it receives from us.
+  if (selfId) av.realtimeSubscribeToVolumeIndicator(selfId, (_id, volume) => o.onVolume?.('me', volume ?? 0))
 
   try {
     const mics = await av.listAudioInputDevices()
-    if (!mics[0]) throw new Error('no microphone')
-    await av.startAudioInput(mics[0].deviceId)
+    // Chrome and Edge list a 'default' entry (the system's chosen microphone); elsewhere the first one is the system's.
+    const mic = mics.find((d) => d.deviceId === 'default') ?? mics[0]
+    if (!mic) throw new Error('no microphone')
+    await av.startAudioInput(mic.deviceId)
   } catch (err) {
     console.warn('microphone unavailable', err)
     o.onDeviceProblem?.('microphone')
@@ -143,10 +162,35 @@ async function startCall(o: JoinOptions): Promise<CallHandle> {
     o.onDeviceProblem?.('camera')
   }
 
-  av.bindAudioElement(o.audioEl)
+  // The SDK only sets the stream and `autoplay`: it never calls play() and its promise was ignored, so a browser that blocked the
+  // sound did it in silence. Play explicitly WHEN THE OTHER PERSON'S AUDIO ARRIVES (the SDK attaches it after the call connects),
+  // and tell the page when the browser refuses. Never wait on play() before starting the call: on an element with nothing
+  // attached yet its promise can stay pending forever. Only NotAllowedError is a block; an AbortError just means a newer stream
+  // replaced the old one.
+  const playAudio = async (): Promise<boolean> => {
+    try {
+      await o.audioEl.play()
+      return true
+    } catch (err) {
+      if ((err as { name?: string } | null)?.name !== 'NotAllowedError') return true
+      console.warn('audio playback blocked', err)
+      return false
+    }
+  }
+  o.audioEl.addEventListener('loadedmetadata', () => {
+    void playAudio().then((ok) => {
+      if (!ok) o.onAudioBlocked?.()
+    })
+  })
+  try {
+    await av.bindAudioElement(o.audioEl)
+  } catch (err) {
+    console.warn('could not attach the call audio', err)
+  }
   av.start()
 
   return {
+    resumeAudio: playAudio,
     leave() {
       releaseDevices()
       av.stop()

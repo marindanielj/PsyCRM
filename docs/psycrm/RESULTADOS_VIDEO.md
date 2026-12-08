@@ -55,6 +55,17 @@ Con la red limitada apareció el aviso de que "los pongs más recientes no llega
 8. **Sugerencia de apagar el video.** Si la conexión sigue mal, la librería sugiere dejar de enviar video para proteger el audio; la pantalla ofrece un botón **"Apagar mi video"** (y el botón de cámara de siempre permite volver a encenderla). No es automático: lo decide la persona. Si la cámara ya está apagada no se ofrece.
    Pruebas: las pantallas (`video-page-behavior.test.ts`) y el paquete contra un SDK simulado que dispara esos eventos (`video-bundle-entry.test.ts`, que también protege los arreglos de las dos pruebas anteriores: oyente antes que cámara, vista previa propia, presencia, fin único).
 
+### Pacientes que no oían a la terapeuta (8 de diciembre de 2026)
+
+Desde la laptop de la terapeuta, varios pacientes no la oían; el navegador de ella sí enviaba audio, y en casa (las dos puntas en computadora) todo se oía. Causa más probable, reproducida en Chromium con la política estricta de reproducción (`--autoplay-policy=user-gesture-required`, parecida a la de Safari): **el navegador del paciente bloqueaba el sonido en silencio.** La librería de Chime no llama a `play()`: conecta la voz al elemento `<audio autoplay>` cuando la llamada ya conectó, varios segundos después del toque en "Entrar", y Safari (sobre todo en iPhone) solo deja empezar el sonido dentro del toque. El aviso de error de esa conexión se ignoraba. Con el código anterior el elemento quedaba en pausa con la voz conectada; con el arreglo suena.
+
+9. **El toque en "Entrar" despierta el audio en ese mismo instante** (lo que Safari exige), y cuando llega la voz de la otra persona se reproduce de forma explícita.
+10. **Si el navegador bloquea el sonido de todos modos, aparece "Su navegador bloqueó el sonido" con un botón "Activar sonido"** (un toque lo desbloquea). Ya no falla en silencio.
+11. **Medidores de volumen en las dos pantallas, según los recibe el servidor de Chime**: "Su micrófono" y la otra persona. Si la barra de la terapeuta se mueve al hablar y el paciente no oye, el problema está del lado del paciente; si no se mueve, en su micrófono.
+12. **Micrófono predeterminado del sistema** cuando el navegador lo indica (antes: el primero de la lista, que puede ser un micrófono virtual de Zoom/Teams).
+
+No verificado: Safari real en iPhone y Mac (aquí solo hay Chromium). La llamada nunca espera al sonido para arrancar (una prueba lo protege: `play()` en un elemento vacío puede no responder nunca).
+
 Para probarlo en local sin Chime real: `npm run build` y luego `DEV_FAKE_VIDEO=1 npm run dev:local` (sirve el paquete de la llamada; no conecta ninguna llamada).
 
 ## Falta antes de usarlo con clientes
