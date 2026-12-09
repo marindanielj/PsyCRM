@@ -34,7 +34,7 @@ const waitSchema = z.object({
  *   POST /v/:token/join    -> credentials to enter the call (only once admitted)
  *   POST /v/:token/left    -> she closed the page (a time in the log, nothing more)
  */
-export function publicVideoRoute(deps: { db: Database; provider: VideoProvider; now?: () => Date }): Hono<AppEnv> {
+export function publicVideoRoute(deps: { db: Database; provider: VideoProvider; bundleVersion?: string; now?: () => Date }): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
   app.onError(videoErrorHandler)
   const clock = () => deps.now?.() ?? new Date()
@@ -92,7 +92,7 @@ export function publicVideoRoute(deps: { db: Database; provider: VideoProvider; 
       return c.html(renderVideoClosedPage(base, 'not_yet', label))
     }
     const state: VideoPageState = m.admitted_at ? 'admitted' : m.waiting_since ? 'waiting' : 'lobby'
-    return c.html(renderVideoPage({ ...base, token: c.req.param('token'), state }))
+    return c.html(renderVideoPage({ ...base, token: c.req.param('token'), state, bundleVersion: deps.bundleVersion }))
   })
 
   app.get('/:token/status', async (c) => {

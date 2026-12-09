@@ -1,5 +1,6 @@
 import { PAGE_STYLE, header, shell } from './document-page'
 import { escAttr, escText } from './page-html'
+import { videoBundleUrl } from './video-bundle'
 
 /**
  * The client's video session page (Spanish, phone first), served at /v/<token>. One small inline
@@ -41,7 +42,7 @@ export function renderVideoClosedPage(b: Base, kind: 'not_yet' | 'ended' | 'canc
   return pageShell(b, msg[0]!, `<div class="card"><h1>${msg[0]}</h1><p class="muted">${msg[1]}</p></div>`)
 }
 
-export function renderVideoPage(b: Base & { token: string; state: VideoPageState }): string {
+export function renderVideoPage(b: Base & { token: string; state: VideoPageState; bundleVersion?: string }): string {
   const body = `
 <div id="lobby" class="card" ${b.state === 'lobby' ? '' : 'hidden'}>
   <h1>Antes de entrar</h1>
@@ -151,7 +152,7 @@ if(S!=='lobby')watch();
     brand: b.brand,
     logoUrl: b.logoUrl,
     nonce: b.nonce,
-    body: `${header(b.practice, b.logoUrl).replace('Documentos seguros', 'Sesión por video')}<style>${STYLE}</style>${body}<script src="/video/chime-client.js" nonce="${escAttr(b.nonce)}"></script>`,
+    body: `${header(b.practice, b.logoUrl).replace('Documentos seguros', 'Sesión por video')}<style>${STYLE}</style>${body}<script src="${videoBundleUrl(b.bundleVersion)}" nonce="${escAttr(b.nonce)}"></script>`,
     script,
   })
 }

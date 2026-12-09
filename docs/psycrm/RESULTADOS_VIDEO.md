@@ -72,6 +72,14 @@ No verificado: Safari real en iPhone y Mac (aquí solo hay Chromium). La llamada
     - **Bocinas:** solo donde el navegador lo permite (`setSinkId`: Chrome y Edge). En Safari y en cualquier navegador de iPhone una página no puede elegir por dónde sale el sonido; ahí el selector no aparece y la pantalla explica que el sonido sale por donde lo indique el teléfono o la computadora.
     - Lo que se guarda en el navegador es solo el identificador del aparato (opaco, distinto para cada sitio), nada del paciente.
 
+### Una copia vieja del paquete en el navegador (9 de diciembre de 2026)
+
+Después de un despliegue, la MacBook de la terapeuta mostró los selectores de micrófono y bocinas **vacíos**: la página nueva esperaba que el paquete le mandara la lista de dispositivos, pero el navegador seguía usando la copia **vieja** del paquete, que no sabe hacerlo. Al recargar se arregló. El archivo siempre tenía el mismo nombre (`/video/chime-client.js`) y el servidor no decía cuánto tiempo guardarlo, así que cada navegador decidía por su cuenta. Con eso, cualquier despliegue podía dejar a alguien con la pantalla nueva y el comportamiento viejo (incluido el sonido bloqueado en iPhone), sin ningún error visible.
+
+14. **El paquete lleva una huella de su contenido en la dirección**: `/video/chime-client.js?v=<12 caracteres>`, calculada al arrancar el servidor. Un despliegue que cambia el paquete cambia la huella, y todos los navegadores descargan el nuevo; si no cambió, el navegador lo conserva sin riesgo. Con huella se envía `Cache-Control: public, max-age=31536000, immutable`; sin huella (una página vieja, un marcador) `no-cache`, para que el navegador pregunte antes de usar su copia. Las páginas HTML que nombran la huella siguen siendo `no-store`. Solo pasan dígitos hexadecimales a la página.
+    Comprobado en un navegador con perfil persistente: primera visita con una huella; se cambió el paquete y se reinició el servidor; la misma sesión pidió la dirección nueva y ejecutó el código nuevo. Pruebas: `video-bundle.test.ts` y `video-bundle-cache.test.ts` (aplicación armada, tres roturas verificadas).
+    Ojo: las personas que ya tengan abierta una llamada siguen con el código con que la abrieron; solo les afecta al recargar o volver a entrar.
+
 Para probarlo en local sin Chime real: `npm run build` y luego `DEV_FAKE_VIDEO=1 npm run dev:local` (sirve el paquete de la llamada; no conecta ninguna llamada).
 
 ## Falta antes de usarlo con clientes
