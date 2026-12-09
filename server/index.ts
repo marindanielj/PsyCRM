@@ -53,6 +53,7 @@ import { calendarsRoute } from './routes/calendars'
 import { chimeProvider, type VideoProvider } from './lib/video/provider'
 import { videoRoute } from './routes/video'
 import { isVideoRoomPath } from './lib/video-room-page'
+import { videoBundleVersion } from './lib/video-bundle'
 import { publicVideoRoute } from './routes/public-video'
 import { calendarFeedRoute, calendarSyncRoute } from './routes/calendar-sync'
 import { callsRoute } from './routes/calls'
@@ -306,7 +307,9 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   app.route('/d', publicDocumentsRoute({ db: deps.db, sessionSecret: deps.sessionSecret, secure: deps.secure, dispatch: deps.dispatch, resolveEmail: deps.resolveEmail, publicBaseUrl: deps.publicBaseUrl }))
   // Client invitation pages (one-time link, own nonce CSP). Always on; a practice with contacts off gets "invalid link".
   // A practice's logo, for the pages its clients see.
-  if (deps.video) app.route('/v', publicVideoRoute({ db: deps.db, provider: deps.video }))
+  // Fingerprint of the call's browser bundle, so a deploy that changes it reaches every browser (see lib/video-bundle.ts).
+  const bundleVersion = videoBundleVersion(deps.staticDir)
+  if (deps.video) app.route('/v', publicVideoRoute({ db: deps.db, provider: deps.video, bundleVersion }))
   app.route('/brand', brandLogoRoute({ db: deps.db }))
   app.route('/i', publicInvitesRoute({ db: deps.db, dispatch: deps.dispatch }))
   // A practice's public page and its request form. Off until the practice publishes it; a request lands in an inbox, not in a record.
@@ -359,7 +362,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   }
   // Which optional capabilities this deployment has, so the web app can hide buttons instead of probing for 404s.
   app.get('/api/loc/:loc/features', (c) => c.json({ video: Boolean(deps.video) }))
-  if (deps.video) app.route('/api/loc/:loc/video', videoRoute({ db: deps.db, secret: deps.sessionSecret, provider: deps.video, publicBaseUrl: deps.publicBaseUrl }))
+  if (deps.video) app.route('/api/loc/:loc/video', videoRoute({ db: deps.db, secret: deps.sessionSecret, provider: deps.video, publicBaseUrl: deps.publicBaseUrl, bundleVersion }))
   // Charges and superbills (A4). Bookkeeping only: nothing here moves money or leaves the system.
   app.route('/api/loc/:loc/billing', billingRoute({ db: deps.db, secret: deps.sessionSecret, resolveEmail: deps.resolveEmail, publicBaseUrl: deps.publicBaseUrl }))
   app.route('/api/loc/:loc/campaigns', campaignsRoute({ db: deps.db }))
@@ -439,6 +442,12 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     app.use('/assets/*', async (c, next) => {
       await next()
       c.header('Cache-Control', 'public, max-age=31536000, immutable')
+    })
+    // The call bundle keeps one file name. Asked for with its fingerprint it can be kept for good (a new bundle has a new
+    // fingerprint); asked for without one (an old page, a bookmark) the browser must check before using its copy.
+    app.use('/video/*', async (c, next) => {
+      await next()
+      c.header('Cache-Control', c.req.query('v') ? 'public, max-age=31536000, immutable' : 'no-cache')
     })
     app.use('*', serveStatic({ root }))
     app.get('*', async (c, next) => {

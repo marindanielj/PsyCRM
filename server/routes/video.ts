@@ -23,7 +23,7 @@ import { VideoMeetingsRepo } from '../repos/video-meetings-repo'
  * Only appointments held by video, and not cancelled, have a room. No recording, no content: the
  * log keeps who joined or left and when.
  */
-export function videoRoute(deps: { db: Database; secret: string; provider: VideoProvider; publicBaseUrl?: string; now?: () => Date }): Hono<AppEnv> {
+export function videoRoute(deps: { db: Database; secret: string; provider: VideoProvider; publicBaseUrl?: string; bundleVersion?: string; now?: () => Date }): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
   app.onError(videoErrorHandler)
   const clock = () => deps.now?.() ?? new Date()
@@ -83,7 +83,7 @@ export function videoRoute(deps: { db: Database; secret: string; provider: Video
     c.header('Cache-Control', 'no-store')
     c.header('Permissions-Policy', 'camera=(self), microphone=(self)')
     const startsLabel = new Date(r.appt.starts_at).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Puerto_Rico' })
-    return c.html(renderVideoRoomPage({ title: r.appt.title, base: `/api/loc/${loc}/video/appointments/${r.appt.id}`, nonce, startsLabel }))
+    return c.html(renderVideoRoomPage({ title: r.appt.title, base: `/api/loc/${loc}/video/appointments/${r.appt.id}`, nonce, startsLabel, bundleVersion: deps.bundleVersion }))
   })
 
   app.get('/appointments/:id/video', async (c) => {

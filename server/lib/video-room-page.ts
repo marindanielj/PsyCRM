@@ -1,5 +1,6 @@
 import { PAGE_STYLE } from './document-page'
 import { escAttr, escText } from './page-html'
+import { videoBundleUrl } from './video-bundle'
 
 /**
  * The therapist's video room (English, like the rest of her app). A separate server-rendered page, not
@@ -23,7 +24,7 @@ const STYLE = `
 dl.conf{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:.6em 0}dl.conf dt{color:#475569}dl.conf dd{margin:0;font-weight:600}
 `
 
-export function renderVideoRoomPage(o: { title: string; base: string; nonce: string; startsLabel: string }): string {
+export function renderVideoRoomPage(o: { title: string; base: string; nonce: string; startsLabel: string; bundleVersion?: string }): string {
   const body = `
 <div class="wrap">
   <div class="head"><span class="brand">${escText(o.title)}</span><span>${escText(o.startsLabel)}</span></div>
@@ -61,7 +62,7 @@ export function renderVideoRoomPage(o: { title: string; base: string; nonce: str
   </div>
 </div>
 <style>${STYLE}</style>
-<script src="/video/chime-client.js" nonce="${escAttr(o.nonce)}"></script>`
+<script src="${videoBundleUrl(o.bundleVersion)}" nonce="${escAttr(o.nonce)}"></script>`
   const script = `
 (function(){
 var B=${JSON.stringify(o.base)};
