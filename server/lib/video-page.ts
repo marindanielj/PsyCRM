@@ -19,6 +19,8 @@ const STYLE = `
 .ctl{display:flex;gap:10px;justify-content:center;margin-top:12px;flex-wrap:wrap}
 .btn.leave{background:#be123c}
 .peerwait{position:absolute;inset:0;display:grid;place-items:center;padding:16px;text-align:center;color:#cbd5e1;font-size:.95rem;pointer-events:none}
+.meters{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;margin:10px 2px 0;font-size:.85rem;color:#475569}.meters meter{width:100%;height:10px}
+.devs{display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:center;margin-top:12px;font-size:.9rem}.devs select{width:100%;min-height:40px;padding:6px 8px;border:1px solid #94a3b8;border-radius:8px;font:inherit;background:#fff}.devs p{grid-column:1/-1;margin:0}
 .notice{margin:.6em 0;padding:10px 12px;border-radius:8px;background:#f1f5f9;color:#334155;font-size:.92rem}
 `
 
@@ -69,14 +71,17 @@ export function renderVideoPage(b: Base & { token: string; state: VideoPageState
 
 <div id="incall" hidden>
   <p id="conn" class="notice">Conectando…</p>
+  <div id="snd" class="msg warn" hidden>Su navegador bloqueó el sonido de la llamada. <button class="btn" id="sndbtn">Activar sonido</button></div>
   <div id="net" class="msg warn" hidden><span id="nettext"></span> <button class="btn ghost" id="netcam" hidden>Apagar mi video</button></div>
   <div class="call"><video id="remote" autoplay playsinline></video><video id="local" autoplay playsinline muted></video><div id="peer" class="peerwait">Esperando a su terapeuta…</div></div>
-  <audio id="audio" autoplay></audio>
+  <audio id="audio" autoplay playsinline></audio>
+  <div class="meters"><span>Su micrófono</span><meter id="vme" min="0" max="1" value="0"></meter><span>Su terapeuta</span><meter id="vpeer" min="0" max="1" value="0"></meter></div>
   <div class="ctl">
     <button class="btn ghost" id="mute">Silenciar</button>
     <button class="btn ghost" id="cam">Apagar cámara</button>
     <button class="btn leave" id="leave">Salir</button>
   </div>
+  <div class="devs"><label for="micsel">Micrófono</label><select id="micsel"></select><label for="spksel" id="spklbl">Bocinas</label><select id="spksel"></select><p id="spknote" class="muted" hidden>En este navegador el sonido sale por donde lo indique el teléfono o la computadora (por ejemplo, los audífonos conectados).</p></div>
   <div id="dev" class="msg warn" hidden></div>
 </div>
 
@@ -100,11 +105,15 @@ $('enter').addEventListener('click',function(){$('enter').disabled=true;post('/w
 // busy is true from pressing Entrar until the call is up or has failed. The 3-second status check must not touch the screen
 // meanwhile: while the browser waits for the person to click Allow there is no call object yet, and the check used to
 // flip the page back to the waiting card for good.
+function pref(k){try{return localStorage.getItem(k)}catch(x){return null}}
+function keep(k,v){try{localStorage.setItem(k,v)}catch(x){}}
+function esc(t){return String(t).replace(/[&<>"]/g,function(ch){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]})}
+function fill(id,list,cur,word){var el=$(id);el.innerHTML=list.map(function(d,i){return '<option value="'+esc(d.id)+'">'+esc(d.label||(word+' '+(i+1)))+'</option>'}).join('');if(cur)el.value=cur}
 var call=null,busy=false,camOn=true;
 function setCam(on){camOn=on;if(call)call.setCamera(on);$('cam').textContent=on?'Apagar cámara':'Encender cámara';if(!on)$('netcam').hidden=true}
 var POOR='Su conexión está inestable. Si se corta el audio, apague su cámara.';
 var NORMAL={OK:1,Left:1,MeetingEnded:1};
-$('join').addEventListener('click',function(){busy=true;camOn=true;$('cam').textContent='Apagar cámara';$('net').hidden=true;$('netcam').hidden=true;$('join').disabled=true;$('e2').hidden=true;post('/join').then(function(j){
+$('join').addEventListener('click',function(){try{var pa=$('audio').play();if(pa&&pa.catch)pa.catch(function(){})}catch(x){}$('snd').hidden=true;busy=true;camOn=true;$('cam').textContent='Apagar cámara';$('net').hidden=true;$('netcam').hidden=true;$('join').disabled=true;$('e2').hidden=true;post('/join').then(function(j){
  if(j._status!==200||!window.PsyVideo){
   var m='No pudimos conectar la sesión. Intente de nuevo.';
   if(j._status===409)m='Su terapeuta aún no abrió la sala. Espere un momento e intente de nuevo.';
@@ -117,6 +126,10 @@ $('join').addEventListener('click',function(){busy=true;camOn=true;$('cam').text
   onPeer:function(p){$('peer').hidden=p},
   onConnection:function(st){var n=$('net');if(st==='good'){n.hidden=true;$('netcam').hidden=true;return}n.hidden=false;$('nettext').textContent=st==='reconnecting'?'Reconectando… su conexión se interrumpió un momento. Espere unos segundos.':POOR},
   onSuggestStopVideo:function(){if(!camOn)return;$('net').hidden=false;$('nettext').textContent=POOR;$('netcam').hidden=false},
+  preferredMic:pref('psycrm.mic'),preferredSpeaker:pref('psycrm.speaker'),
+  onDevices:function(d){fill('micsel',d.mics,d.mic,'Micrófono');var can=d.canChooseSpeaker&&d.speakers.length>0;$('spksel').hidden=!can;$('spklbl').hidden=!can;$('spknote').hidden=can;if(can)fill('spksel',d.speakers,d.speaker||'default','Bocina')},
+  onAudioBlocked:function(){$('snd').hidden=false},
+  onVolume:function(who,v){$(who==='me'?'vme':'vpeer').value=v},
   onEnd:function(why){call=null;
    if(NORMAL[why]){show('over');return}
    show('ready');$('join').disabled=false;busy=false;
@@ -126,6 +139,9 @@ $('join').addEventListener('click',function(){busy=true;camOn=true;$('cam').text
   $('mute').onclick=function(){muted=!muted;h.setMuted(muted);$('mute').textContent=muted?'Activar micrófono':'Silenciar'};
   $('cam').onclick=function(){setCam(!camOn)};
   $('netcam').onclick=function(){setCam(false)};
+  $('sndbtn').onclick=function(){h.resumeAudio().then(function(ok){if(ok)$('snd').hidden=true})};
+  $('micsel').onchange=function(){var v=$('micsel').value;keep('psycrm.mic',v);h.setMic(v).catch(function(){})};
+  $('spksel').onchange=function(){var v=$('spksel').value;keep('psycrm.speaker',v);h.setSpeaker(v).catch(function(){})};
   $('leave').onclick=function(){h.leave()}}).catch(function(e){show('ready');$('join').disabled=false;busy=false;err('e2','No pudimos iniciar la llamada. Revise los permisos de cámara y micrófono e intente de nuevo. ('+((e&&e.name)||'error')+')')})})});
 window.addEventListener('pagehide',function(){if(call){try{navigator.sendBeacon('/v/'+T+'/left')}catch(e){}}});
 if(S!=='lobby')watch();
