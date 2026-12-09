@@ -66,6 +66,12 @@ Desde la laptop de la terapeuta, varios pacientes no la oían; el navegador de e
 
 No verificado: Safari real en iPhone y Mac (aquí solo hay Chromium). La llamada nunca espera al sonido para arrancar (una prueba lo protege: `play()` en un elemento vacío puede no responder nunca).
 
+### Elegir micrófono y bocinas (8 de diciembre de 2026)
+
+13. **Selectores de micrófono y bocinas en las dos pantallas**, debajo de los controles. Se pueden cambiar en plena llamada; la elección se recuerda en ese navegador para la próxima vez (si el aparato sigue conectado); si se conectan o desconectan unos audífonos, las listas se actualizan solas.
+    - **Bocinas:** solo donde el navegador lo permite (`setSinkId`: Chrome y Edge). En Safari y en cualquier navegador de iPhone una página no puede elegir por dónde sale el sonido; ahí el selector no aparece y la pantalla explica que el sonido sale por donde lo indique el teléfono o la computadora.
+    - Lo que se guarda en el navegador es solo el identificador del aparato (opaco, distinto para cada sitio), nada del paciente.
+
 Para probarlo en local sin Chime real: `npm run build` y luego `DEV_FAKE_VIDEO=1 npm run dev:local` (sirve el paquete de la llamada; no conecta ninguna llamada).
 
 ## Falta antes de usarlo con clientes

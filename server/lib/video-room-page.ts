@@ -17,6 +17,7 @@ const STYLE = `
 #local{position:absolute;right:10px;bottom:10px;width:22%;max-width:200px;border-radius:10px;border:2px solid #fff;background:#1e293b;object-fit:cover;transform:scaleX(-1)}
 .peerwait{position:absolute;inset:0;display:grid;place-items:center;padding:16px;text-align:center;color:#cbd5e1;font-size:.95rem;pointer-events:none}
 .meters{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;margin:10px 2px 0;font-size:.85rem;color:#475569}.meters meter{width:100%;height:10px}
+.devs{display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:center;margin-top:12px;font-size:.9rem}.devs select{width:100%;min-height:40px;padding:6px 8px;border:1px solid #94a3b8;border-radius:8px;font:inherit;background:#fff}.devs p{grid-column:1/-1;margin:0}
 .ctl{display:flex;gap:10px;justify-content:center;margin-top:12px;flex-wrap:wrap}
 .btn.leave{background:#be123c}
 dl.conf{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:.6em 0}dl.conf dt{color:#475569}dl.conf dd{margin:0;font-weight:600}
@@ -55,6 +56,7 @@ export function renderVideoRoomPage(o: { title: string; base: string; nonce: str
       <button class="btn ghost" id="leave">Leave (keep the room open)</button>
       <button class="btn leave" id="end">End session for everyone</button>
     </div>
+  <div class="devs"><label for="micsel">Microphone</label><select id="micsel"></select><label for="spksel" id="spklbl">Speakers</label><select id="spksel"></select><p id="spknote" class="muted" hidden>In this browser the sound goes wherever the computer sends it (for example, a connected headset).</p></div>
     <div id="dev" class="msg warn" hidden></div>
   </div>
 </div>
@@ -64,6 +66,10 @@ export function renderVideoRoomPage(o: { title: string; base: string; nonce: str
 (function(){
 var B=${JSON.stringify(o.base)};
 var $=function(i){return document.getElementById(i)};
+function pref(k){try{return localStorage.getItem(k)}catch(x){return null}}
+function keep(k,v){try{localStorage.setItem(k,v)}catch(x){}}
+function esc(t){return String(t).replace(/[&<>"]/g,function(ch){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]})}
+function fill(id,list,cur,word){var el=$(id);el.innerHTML=list.map(function(d,i){return '<option value="'+esc(d.id)+'">'+esc(d.label||(word+' '+(i+1)))+'</option>'}).join('');if(cur)el.value=cur}
 var call=null,joining=false,link='',last=null,camOn=true;
 function setCam(on){camOn=on;if(call)call.setCamera(on);$('cam').textContent=on?'Camera off':'Camera on';if(!on)$('netcam').hidden=true}
 var POOR='The connection is unstable. If the audio cuts out, turn your camera off.';
@@ -95,6 +101,8 @@ $('open').onclick=function(){try{var pa=$('audio').play();if(pa&&pa.catch)pa.cat
   onPeer:function(p){$('peer').hidden=p},
   onConnection:function(st){var n=$('net');if(st==='good'){n.hidden=true;$('netcam').hidden=true;return}n.hidden=false;$('nettext').textContent=st==='reconnecting'?'Reconnecting... the connection dropped for a moment. Wait a few seconds.':POOR},
   onSuggestStopVideo:function(){if(!camOn)return;$('net').hidden=false;$('nettext').textContent=POOR;$('netcam').hidden=false},
+  preferredMic:pref('psycrm.mic'),preferredSpeaker:pref('psycrm.speaker'),
+  onDevices:function(d){fill('micsel',d.mics,d.mic,'Microphone');var can=d.canChooseSpeaker&&d.speakers.length>0;$('spksel').hidden=!can;$('spklbl').hidden=!can;$('spknote').hidden=can;if(can)fill('spksel',d.speakers,d.speaker||'default','Speaker')},
   onAudioBlocked:function(){$('snd').hidden=false},
   onVolume:function(who,v){$(who==='me'?'vme':'vpeer').value=v},
   onEnd:function(why){call=null;joining=false;$('incall').hidden=true;$('gate').hidden=false;$('open').disabled=false;refresh();if(!NORMAL[why])err(why==='ConnectTimeout'?'The call could not connect. Check the internet connection and open the room again.':'The call was interrupted (code: '+why+'). Open the room again to reconnect.')},
@@ -104,6 +112,8 @@ $('open').onclick=function(){try{var pa=$('audio').play();if(pa&&pa.catch)pa.cat
   $('cam').onclick=function(){setCam(!camOn)};
   $('netcam').onclick=function(){setCam(false)};
   $('sndbtn').onclick=function(){h.resumeAudio().then(function(ok){if(ok)$('snd').hidden=true})};
+  $('micsel').onchange=function(){var v=$('micsel').value;keep('psycrm.mic',v);h.setMic(v).catch(function(){})};
+  $('spksel').onchange=function(){var v=$('spksel').value;keep('psycrm.speaker',v);h.setSpeaker(v).catch(function(){})};
   $('leave').onclick=function(){h.leave()};
   $('end').onclick=function(){if(!confirm('End the session for everyone? The client will not be able to rejoin.'))return;api('POST','/video/end').then(function(){h.leave()})}
  }).catch(function(e){joining=false;$('incall').hidden=true;$('gate').hidden=false;$('open').disabled=false;err('Could not start the call. Check the camera and microphone permissions and try again. ('+((e&&e.name)||'error')+')')})})};

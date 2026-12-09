@@ -7,7 +7,9 @@ const sdk = vi.hoisted(() => {
     observers: [] as Array<Record<string, (...a: unknown[]) => void>>,
     presence: undefined as undefined | ((id: string, present: boolean) => void),
     volume: new Map<string, (id: string, v: number | null) => void>(),
-    mics: [{ deviceId: 'mic1' }] as Array<{ deviceId: string }>,
+    mics: [{ deviceId: 'mic1' }] as Array<{ deviceId: string; label?: string }>,
+    speakers: [{ deviceId: 'default', label: 'Default' }, { deviceId: 'headset', label: 'Headset' }] as Array<{ deviceId: string; label?: string }>,
+    deviceObserver: undefined as undefined | Record<string, () => void>,
     calls: [] as string[],
   }
   const rec = (name: string, result?: unknown) => (..._a: unknown[]) => { state.calls.push(name); return result }
@@ -15,6 +17,9 @@ const sdk = vi.hoisted(() => {
     addObserver: (o: Record<string, (...a: unknown[]) => void>) => { state.calls.push('addObserver'); state.observers.push(o) },
     realtimeSubscribeToAttendeeIdPresence: (cb: (id: string, present: boolean) => void) => { state.calls.push('presence'); state.presence = cb },
     listAudioInputDevices: async () => state.mics,
+    listAudioOutputDevices: async () => state.speakers,
+    chooseAudioOutput: async (id: string) => { state.calls.push(`speaker:${id}`) },
+    addDeviceChangeObserver: (o: Record<string, () => void>) => { state.deviceObserver = o },
     listVideoInputDevices: async () => [{ deviceId: 'cam1' }],
     startAudioInput: async (id: string) => { state.calls.push(`startAudioInput:${id}`) },
     startVideoInput: async () => { state.calls.push('startVideoInput') },
@@ -45,7 +50,7 @@ vi.mock('amazon-chime-sdk-js', () => {
   return { ConsoleLogger, DefaultDeviceController, DefaultMeetingSession, LogLevel: { WARN: 0 }, MeetingSessionConfiguration, MeetingSessionStatusCode }
 })
 
-type Join = (o: Record<string, unknown>) => Promise<{ leave(): void; setCamera(on: boolean): Promise<void>; resumeAudio(): Promise<boolean> }>
+type Join = (o: Record<string, unknown>) => Promise<{ leave(): void; setCamera(on: boolean): Promise<void>; resumeAudio(): Promise<boolean>; setMic(id: string): Promise<void>; setSpeaker(id: string): Promise<void> }>
 const audio = {
   name: 'audio',
   mode: 'ok' as 'ok' | 'blocked' | 'abort' | 'never',
@@ -74,6 +79,7 @@ async function start(extra: Record<string, unknown> = {}) {
   await import('../../client-video/entry')
   const join = (globalThis as unknown as { PsyVideo: { join: Join } }).PsyVideo.join
   const events: Array<[string, unknown?]> = []
+  const devices: Array<Record<string, unknown>> = []
   const handle = await join({
     meeting: {}, attendee: {}, ...els,
     onEnd: (r: string) => events.push(['end', r]),
@@ -83,9 +89,10 @@ async function start(extra: Record<string, unknown> = {}) {
     onSuggestStopVideo: () => events.push(['suggestStopVideo']),
     onAudioBlocked: () => events.push(['audioBlocked']),
     onVolume: (who: string, v: number) => events.push(['volume', `${who}:${v}`]),
+    onDevices: (d: Record<string, unknown>) => devices.push(d),
     ...extra,
   })
-  return { handle, events, observer: sdk.state.observers[0]! }
+  return { handle, events, devices, observer: sdk.state.observers[0]! }
 }
 
 test('the bundle listens for the SDK\'s events BEFORE it touches the camera (the SDK announces the video tile only once)', async () => {
@@ -230,4 +237,77 @@ test('the page gets our own level and the other person\'s, as the call receives 
   expect(events).toContainEqual(['volume', 'peer:0'])
   sdk.state.presence!('them', false)
   expect(sdk.state.calls).toContain('volume-:them')
+})
+
+
+// ---- choosing the microphone and the speakers -----------------------------------------------------------------------
+
+/** Pretend the browser can route sound (Chrome, Edge) or not (Safari, iPhone). */
+function speakersSupported(yes: boolean) {
+  ;(globalThis as Record<string, unknown>).HTMLMediaElement = yes ? class { setSinkId() {} } : class {}
+}
+const lastDevices = (devices: Array<Record<string, unknown>>) => devices.at(-1) as Record<string, unknown>
+
+test('the page is told which microphones there are and which one is in use; no speaker choice where the browser cannot route sound', async () => {
+  speakersSupported(false)
+  sdk.state.mics = [{ deviceId: 'default', label: 'Default - Built-in' }, { deviceId: 'usb', label: 'USB mic' }]
+  const { devices } = await start()
+  await settle()
+  expect(lastDevices(devices)).toEqual({ mics: [{ id: 'default', label: 'Default - Built-in' }, { id: 'usb', label: 'USB mic' }], speakers: [], mic: 'default', speaker: null, canChooseSpeaker: false })
+  sdk.state.mics = [{ deviceId: 'mic1' }]
+})
+
+test('switching the microphone mid-call uses the new one and says so', async () => {
+  speakersSupported(false)
+  sdk.state.mics = [{ deviceId: 'default' }, { deviceId: 'usb' }]
+  const { handle, devices } = await start()
+  await handle.setMic('usb')
+  await settle()
+  expect(sdk.state.calls).toContain('startAudioInput:usb')
+  expect(lastDevices(devices).mic).toBe('usb')
+  sdk.state.mics = [{ deviceId: 'mic1' }]
+})
+
+test('the person\'s earlier microphone is used when it is still plugged in, and ignored when it is not', async () => {
+  speakersSupported(false)
+  sdk.state.mics = [{ deviceId: 'default' }, { deviceId: 'usb' }]
+  await start({ preferredMic: 'usb' })
+  expect(sdk.state.calls).toContain('startAudioInput:usb')
+  await start({ preferredMic: 'unplugged' })
+  expect(sdk.state.calls).toContain('startAudioInput:default')
+  sdk.state.mics = [{ deviceId: 'mic1' }]
+})
+
+test('where the browser can route sound, the speakers are offered, the earlier choice is used, and they can be switched', async () => {
+  speakersSupported(true)
+  try {
+    const { handle, devices } = await start({ preferredSpeaker: 'headset' })
+    await settle()
+    expect(sdk.state.calls).toContain('speaker:headset')
+    expect(lastDevices(devices)).toMatchObject({ canChooseSpeaker: true, speaker: 'headset', speakers: [{ id: 'default', label: 'Default' }, { id: 'headset', label: 'Headset' }] })
+    await handle.setSpeaker('default')
+    expect(sdk.state.calls).toContain('speaker:default')
+  } finally {
+    speakersSupported(false)
+  }
+})
+
+test('where it cannot, a remembered speaker is not even tried', async () => {
+  speakersSupported(false)
+  const { handle } = await start({ preferredSpeaker: 'headset' })
+  await handle.setSpeaker('headset')
+  expect(sdk.state.calls.filter((c) => c.startsWith('speaker:'))).toEqual([])
+})
+
+test('a headset plugged in mid-call shows up in the lists', async () => {
+  speakersSupported(false)
+  const { devices } = await start()
+  await settle()
+  const before = devices.length
+  sdk.state.mics = [{ deviceId: 'mic1' }, { deviceId: 'headset-mic', label: 'Headset' }]
+  sdk.state.deviceObserver!.audioInputsChanged!()
+  await settle()
+  expect(devices.length).toBe(before + 1)
+  expect((lastDevices(devices).mics as unknown[]).length).toBe(2)
+  sdk.state.mics = [{ deviceId: 'mic1' }]
 })

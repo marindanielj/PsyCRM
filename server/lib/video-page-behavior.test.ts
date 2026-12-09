@@ -5,7 +5,7 @@ import { renderVideoRoomPage } from './video-room-page'
  * The call pages' scripts, run against a tiny fake page. The test decides when the browser's camera permission is
  * answered and when the 3-second status check fires, which is exactly what the two real bugs depended on.
  */
-interface El { hidden: boolean; disabled: boolean; textContent: string; value: string; checked: boolean; handlers: Record<string, () => void>; onclick?: () => void; addEventListener(t: string, f: () => void): void }
+interface El { hidden: boolean; disabled: boolean; textContent: string; innerHTML?: string; value: string; checked: boolean; handlers: Record<string, () => void>; onclick?: () => void; addEventListener(t: string, f: () => void): void }
 const tick = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r)) }
 
 function harness(script: string, replies: (url: string) => unknown) {
@@ -240,4 +240,42 @@ test('the therapist\'s room has the same sound button and meters', async () => {
   expect(h.el('snd').hidden).toBe(true)
   opts.onVolume!('me', 0.5)
   expect(Number(h.el('vme').value)).toBe(0.5)
+})
+
+
+// ---- microphone and speaker choice -------------------------------------------------------------------------------------
+
+test('the microphone list is filled, unnamed devices get a number, names are escaped, and the one in use is selected', async () => {
+  const { h, opts } = await startedClient()
+  opts.onDevices!({ mics: [{ id: 'default', label: 'Predeterminado' }, { id: 'x', label: '' }, { id: 'y', label: '<b>"USB"</b>' }], speakers: [], mic: 'x', speaker: null, canChooseSpeaker: false })
+  expect(h.el('micsel').innerHTML).toContain('<option value="default">Predeterminado</option>')
+  expect(h.el('micsel').innerHTML).toContain('<option value="x">Micrófono 2</option>')
+  expect(h.el('micsel').innerHTML).toContain('&lt;b&gt;&quot;USB&quot;&lt;/b&gt;')
+  expect(h.el('micsel').innerHTML).not.toContain('<b>')
+  expect(h.el('micsel').value).toBe('x')
+})
+
+test('where speakers cannot be chosen the selector is hidden and the page explains why; where they can, it is shown', async () => {
+  const { h, opts } = await startedClient()
+  opts.onDevices!({ mics: [], speakers: [], mic: null, speaker: null, canChooseSpeaker: false })
+  expect(h.el('spksel').hidden).toBe(true)
+  expect(h.el('spknote').hidden).toBe(false)
+  opts.onDevices!({ mics: [], speakers: [{ id: 'default', label: 'Bocinas' }, { id: 'hs', label: 'Audífonos' }], mic: null, speaker: null, canChooseSpeaker: true })
+  expect(h.el('spksel').hidden).toBe(false)
+  expect(h.el('spknote').hidden).toBe(true)
+  expect(h.el('spksel').value).toBe('default')
+})
+
+test('choosing a microphone or speaker switches it in the call', async () => {
+  const h = harness(scriptOf(clientHtml), CLIENT_REPLIES)
+  h.el('join').handlers.click!()
+  await tick()
+  const switched: string[] = []
+  h.joinCalls[0]!.resolve({ leave() {}, setMuted() {}, setCamera: async () => {}, resumeAudio: async () => true, setMic: async (id: string) => { switched.push(`mic:${id}`) }, setSpeaker: async (id: string) => { switched.push(`speaker:${id}`) } })
+  await tick()
+  h.el('micsel').value = 'usb'
+  ;(h.el('micsel') as unknown as { onchange: () => void }).onchange()
+  h.el('spksel').value = 'hs'
+  ;(h.el('spksel') as unknown as { onchange: () => void }).onchange()
+  expect(switched).toEqual(['mic:usb', 'speaker:hs'])
 })
