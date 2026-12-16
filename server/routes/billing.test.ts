@@ -160,6 +160,17 @@ test('a note stops being offered once charged, and is offered again if that char
   expect((await s.call(s.A, 'GET', '/suggestions')).body.suggestions.map((x: any) => x.note_id).sort()).toEqual(['n1', 'n2'])
 })
 
+test('a charge entered before the note was signed (same day, no note linked) keeps the note from being offered again', async () => {
+  const s = await setup()
+  const first = (await s.call(s.A, 'GET', '/suggestions')).body.suggestions.find((x: any) => x.note_id === 'n1')
+  const early = await s.call(s.A, 'POST', '/charges', s.charge({ contactId: first.contact_id, serviceDate: first.service_date }))
+  expect(early.status).toBe(201)
+  expect((await s.call(s.A, 'GET', '/suggestions')).body.suggestions.map((x: any) => x.note_id)).not.toContain('n1')
+  // voiding that charge brings the offer back
+  await s.call(s.A, 'POST', `/charges/${early.body.charge.id}/void`, { reason: 'Entered by mistake' })
+  expect((await s.call(s.A, 'GET', '/suggestions')).body.suggestions.map((x: any) => x.note_id)).toContain('n1')
+})
+
 // --- charges ---------------------------------------------------------------------------------------------------
 
 test('a charge is validated: codes have the right shape and are normalised, money is whole cents', async () => {

@@ -269,7 +269,7 @@ export class ChargesRepo {
   }
 
   /**
-   * Signed, undeleted notes that have no live charge, with the charge pre-filled from the session. The fee is the usual fee
+   * Signed, undeleted notes that have no live charge (linked to the note, or entered earlier for the same appointment / day), with the charge pre-filled from the session. The fee is the usual fee
    * for that code from Settings → Billing, else the Practice honorarium (intake or session) when it reads as money.
    */
   async suggestions(profile: BillingProfile, practiceFeeCents: { session: number | null; intake: number | null } = { session: null, intake: null }, contactId?: string): Promise<ChargeSuggestion[]> {
@@ -285,6 +285,13 @@ export class ChargesRepo {
          LEFT JOIN appointments a ON a.id = n.appointment_id AND a.location_id = n.location_id
         WHERE n.location_id = $1 AND n.status = 'signed' AND n.deleted_at IS NULL
           AND NOT EXISTS (SELECT 1 FROM charges ch WHERE ch.session_note_id = n.id AND ch.voided_at IS NULL)
+          -- Already billed before the note was finished: a live charge not tied to any note, for the same appointment,
+          -- or (when it names no appointment) for the same client on the same day.
+          AND NOT EXISTS (
+            SELECT 1 FROM charges ch
+             WHERE ch.location_id = n.location_id AND ch.contact_id = n.contact_id AND ch.voided_at IS NULL AND ch.session_note_id IS NULL
+               AND ((n.appointment_id IS NOT NULL AND ch.appointment_id = n.appointment_id)
+                    OR (ch.appointment_id IS NULL AND ch.service_date = n.session_date)))
           AND ($2::text IS NULL OR n.contact_id = $2)
         ORDER BY n.session_date DESC, n.created_at DESC
         LIMIT 200`,
