@@ -107,6 +107,7 @@ export const AUDIT_ACTIONS = {
   // billing (A4): charges and superbills. Details carry ids, codes and states, never clinical text.
   'billing.profile_updated': 'Billing details changed',
   'charge.created': 'Charge added',
+  'charge.note_linked': 'Charge linked to a session note',
   'charge.updated': 'Charge edited',
   'payment.recorded': 'Payment recorded',
   'receipt.issued': 'Receipt issued',

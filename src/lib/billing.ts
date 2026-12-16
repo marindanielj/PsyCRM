@@ -44,6 +44,7 @@ export const BILLING_MESSAGES: Record<string, string> = {
   unknown_note: 'That session note cannot be billed (it must be this client’s signed note).',
   unknown_appointment: 'That appointment does not belong to this client.',
   note_already_charged: 'That session already has a charge.',
+  charge_has_note: 'That charge is already linked to a session note.',
   overpaid: 'That is more than what is still owed on a charge. Lower the amount.',
   has_payments: 'This charge has a payment. Use Delete to remove the payment with it, or take it out of the payment first.',
   paid_mismatch: 'A charge has a payment that was recorded in an older way and does not match its receipts. Please contact support before recording another.',

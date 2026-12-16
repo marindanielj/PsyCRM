@@ -97,6 +97,7 @@ const STATUS: Record<ChargeError, 400 | 404 | 409 | 422> = {
   unknown_note: 422,
   unknown_appointment: 422,
   note_already_charged: 409,
+  charge_has_note: 409,
   nothing_to_change: 400,
 }
 
@@ -163,6 +164,12 @@ export function billingRoute(deps: {
   app.post('/charges', zValidator('json', createChargeSchema), async (c) => {
     const r = await charges(c).create(c.req.valid('json'), c.get('operatorId'), ctx(c))
     return r.ok ? c.json({ ok: true, charge: r.charge }, 201) : c.json({ error: r.error }, STATUS[r.error])
+  })
+
+  // Tie a charge entered earlier to the signed note of its session (only the link changes).
+  app.post('/charges/:id/link-note', zValidator('json', z.object({ noteId: z.string().min(1) })), async (c) => {
+    const r = await charges(c).linkNote(c.req.param('id'), c.req.valid('json').noteId, ctx(c))
+    return r.ok ? c.json({ ok: true, charge: r.charge }) : c.json({ error: r.error }, STATUS[r.error])
   })
 
   app.patch('/charges/:id', zValidator('json', patchChargeSchema), async (c) => {

@@ -171,6 +171,23 @@ test('a charge entered before the note was signed (same day, no note linked) kee
   expect((await s.call(s.A, 'GET', '/suggestions')).body.suggestions.map((x: any) => x.note_id)).toContain('n1')
 })
 
+test('an earlier charge can be linked to the signed note of its session, once, and only for the same client', async () => {
+  const s = await setup()
+  const early = (await s.call(s.A, 'POST', '/charges', s.charge({ serviceDate: '2026-12-30' }))).body.charge.id // a date no note has: nothing matches it automatically
+  expect((await s.call(s.A, 'GET', '/suggestions')).body.suggestions.map((x: any) => x.note_id)).toContain('n1')
+  expect((await s.call(s.A, 'POST', `/charges/${early}/link-note`, { noteId: 'n3' })).body.error).toBe('unknown_note') // a draft
+  expect((await s.call(s.A, 'POST', `/charges/${early}/link-note`, { noteId: 'nb' })).body.error).toBe('unknown_note') // another practice's
+  expect((await s.call(s.B, 'POST', `/charges/${early}/link-note`, { noteId: 'nb' })).status).toBe(404) // not their charge
+  const ok = await s.call(s.A, 'POST', `/charges/${early}/link-note`, { noteId: 'n1' })
+  expect(ok.status).toBe(200)
+  expect(ok.body.charge.session_note_id).toBe('n1')
+  expect((await s.call(s.A, 'GET', '/suggestions')).body.suggestions.map((x: any) => x.note_id)).not.toContain('n1')
+  expect((await s.call(s.A, 'POST', `/charges/${early}/link-note`, { noteId: 'n2' })).body.error).toBe('charge_has_note')
+  const other = (await s.call(s.A, 'POST', '/charges', s.charge({ serviceDate: '2026-12-29' }))).body.charge.id
+  expect((await s.call(s.A, 'POST', `/charges/${other}/link-note`, { noteId: 'n1' })).body.error).toBe('note_already_charged')
+  expect(await s.db.query("SELECT 1 FROM audit_log WHERE action = 'charge.note_linked'")).toHaveLength(1)
+})
+
 // --- charges ---------------------------------------------------------------------------------------------------
 
 test('a charge is validated: codes have the right shape and are normalised, money is whole cents', async () => {

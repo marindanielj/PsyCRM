@@ -9,6 +9,7 @@ import { cn, formatMoneyExact } from '../../lib/utils'
 import { useTenant } from '../../state/location'
 import { type ChargeDraft, ChargeDialog, IssueDialog, ReasonDialog, draftFromCharge, draftFromSuggestion } from './BillingDialogs'
 import { ChargePaymentsDialog, DeleteChargeDialog } from './ChargeCorrections'
+import { LinkChargeDialog } from './LinkChargeDialog'
 import { InvoiceDialog, RecordPaymentDialog } from './PaymentDialogs'
 
 type Tab = 'charges' | 'invoices' | 'receipts' | 'superbills'
@@ -25,6 +26,7 @@ type Dialog =
   | { kind: 'payments'; charge: ChargeRow }
   | { kind: 'pay'; group: Group }
   | { kind: 'void'; charge: ChargeRow }
+  | { kind: 'link'; suggestion: ChargeSuggestion }
   | { kind: 'invoice'; group: Group }
   | { kind: 'superbill'; group: Group }
   | null
@@ -157,7 +159,10 @@ export function BillingPage() {
                       {s.diagnosis_codes.length > 0 ? ` · ${s.diagnosis_codes.join(', ')}` : ' · no diagnosis on the note'}
                     </div>
                   </div>
-                  <Button size="sm" variant="outline" onClick={() => setDialog({ kind: 'charge', draft: draftFromSuggestion(s) })}>Review &amp; add</Button>
+                  <div className="flex gap-2">
+                    <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: 'link', suggestion: s })}>Link existing charge</Button>
+                    <Button size="sm" variant="outline" onClick={() => setDialog({ kind: 'charge', draft: draftFromSuggestion(s) })}>Review &amp; add</Button>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -344,6 +349,7 @@ export function BillingPage() {
       {dialog?.kind === 'pay' && <RecordPaymentDialog loc={loc} contactId={dialog.group.contactId} clientName={dialog.group.name} charges={dialog.group.charges} onClose={() => setDialog(null)} onRecorded={(id) => navigate(`/billing/receipts/${id}`)} />}
       {dialog?.kind === 'invoice' && <InvoiceDialog loc={loc} clientName={dialog.group.name} contactId={dialog.group.contactId} charges={dialog.group.charges} onClose={() => setDialog(null)} onIssued={(id) => navigate(`/billing/invoices/${id}`)} />}
       {dialog?.kind === 'superbill' && <IssueDialog loc={loc} clientName={dialog.group.name} contactId={dialog.group.contactId} charges={dialog.group.charges} onClose={() => setDialog(null)} onIssued={(id) => navigate(`/billing/superbills/${id}`)} />}
+      {dialog?.kind === 'link' && <LinkChargeDialog loc={loc} suggestion={dialog.suggestion} onClose={() => setDialog(null)} onLinked={() => done()} />}
       {dialog?.kind === 'void' && <DeleteChargeDialog loc={loc} charge={dialog.charge} onClose={() => setDialog(null)} onDeleted={() => done()} />}
     </div>
   )

@@ -194,7 +194,7 @@ export interface ChargeInput {
 
 export type ChargePatch = Partial<Pick<ChargeInput, 'serviceDate' | 'cptCode' | 'modifiers' | 'placeOfService' | 'units' | 'diagnosisCodes' | 'feeCents'>>
 
-export type ChargeError = 'not_found' | 'voided' | 'issued' | 'on_invoice' | 'has_payments' | 'overpaid' | 'unknown_contact' | 'unknown_note' | 'unknown_appointment' | 'note_already_charged' | 'nothing_to_change'
+export type ChargeError = 'not_found' | 'voided' | 'issued' | 'on_invoice' | 'has_payments' | 'overpaid' | 'unknown_contact' | 'unknown_note' | 'unknown_appointment' | 'note_already_charged' | 'charge_has_note' | 'nothing_to_change'
 export type ChargeResult = { ok: true; charge: Charge } | { ok: false; error: ChargeError }
 
 /** What the therapist is offered for a signed note that has no charge yet: everything pre-filled, nothing fixed. */
@@ -346,6 +346,31 @@ export class ChargesRepo {
       })
     } catch (err) {
       // Two requests for the same note raced past the check above; the partial unique index decided.
+      if (isUniqueViolation(err)) return { ok: false, error: 'note_already_charged' }
+      throw err
+    }
+  }
+
+  /**
+   * Ties a charge entered earlier to the signed note of that session. Only the link changes: amounts and fiscal data stay as
+   * they were, so it is allowed even when the charge is already on an invoice or a superbill (their content is frozen).
+   */
+  async linkNote(chargeId: string, noteId: string, ctx: Ctx): Promise<ChargeResult> {
+    try {
+      return await this.db.transaction(async (tx): Promise<ChargeResult> => {
+        const cur = (await tx.query<Charge>(`SELECT ${CHARGE_COLS} FROM charges ch WHERE ch.location_id = $1 AND ch.id = $2 FOR UPDATE`, [this.locationId, chargeId]))[0]
+        if (!cur) return { ok: false, error: 'not_found' }
+        if (cur.voided_at) return { ok: false, error: 'voided' }
+        if (cur.session_note_id) return { ok: false, error: 'charge_has_note' }
+        const n = await tx.query("SELECT 1 FROM session_notes WHERE location_id = $1 AND id = $2 AND contact_id = $3 AND status = 'signed' AND deleted_at IS NULL", [this.locationId, noteId, cur.contact_id])
+        if (n.length === 0) return { ok: false, error: 'unknown_note' }
+        const dup = await tx.query('SELECT 1 FROM charges WHERE session_note_id = $1 AND voided_at IS NULL', [noteId])
+        if (dup.length > 0) return { ok: false, error: 'note_already_charged' }
+        const rows = await tx.query<Charge>(`UPDATE charges SET session_note_id = $3 WHERE location_id = $1 AND id = $2 RETURNING ${CHARGE_COLS.replace(/ch\./g, '')}`, [this.locationId, chargeId, noteId])
+        await audit(tx, this.locationId, { action: 'charge.note_linked', entityType: 'charge', entityId: chargeId, contactId: cur.contact_id, details: { noteId }, ...ctx })
+        return { ok: true, charge: rows[0]! }
+      })
+    } catch (err) {
       if (isUniqueViolation(err)) return { ok: false, error: 'note_already_charged' }
       throw err
     }

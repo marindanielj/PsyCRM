@@ -2533,6 +2533,8 @@ export const api = {
       req<{ charges: ChargeRow[] }>(`/loc/${loc}/billing/charges${qs(filter)}`),
     createCharge: (loc: string, input: ChargeInput) =>
       req<{ ok: true; charge: ChargeRow }>(`/loc/${loc}/billing/charges`, { method: 'POST', body: JSON.stringify(input) }),
+    linkChargeNote: (loc: string, chargeId: string, noteId: string) =>
+      req<{ ok: true; charge: ChargeRow }>(`/loc/${loc}/billing/charges/${chargeId}/link-note`, { method: 'POST', body: JSON.stringify({ noteId }) }),
     updateCharge: (loc: string, id: string, patch: Partial<Omit<ChargeInput, 'contactId' | 'appointmentId' | 'sessionNoteId'>>) =>
       req<{ ok: true; charge: ChargeRow }>(`/loc/${loc}/billing/charges/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
     /** Records a payment over one or more of a client's charges and issues its receipt in the same act. */
