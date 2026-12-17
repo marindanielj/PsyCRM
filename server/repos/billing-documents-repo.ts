@@ -18,8 +18,8 @@ import { normalizePractice } from './practice-repo'
 
 type Ctx = Pick<AuditEntry, 'actor' | 'ip' | 'userAgent'>
 
-const CHARGE_FOR_DOC = `ch.id, ch.contact_id, ch.service_date::text AS service_date, ch.cpt_code, ch.fee_cents, ch.paid_cents, ch.invoice_id, ch.superbill_id, ch.voided_at`
-type ChargeForDoc = Pick<Charge, 'id' | 'contact_id' | 'service_date' | 'cpt_code' | 'fee_cents' | 'paid_cents' | 'invoice_id' | 'superbill_id' | 'voided_at'>
+const CHARGE_FOR_DOC = `ch.id, ch.contact_id, ch.service_date::text AS service_date, ch.cpt_code, ch.service_name, ch.fee_cents, ch.paid_cents, ch.invoice_id, ch.superbill_id, ch.voided_at`
+type ChargeForDoc = Pick<Charge, 'id' | 'contact_id' | 'service_date' | 'cpt_code' | 'service_name' | 'fee_cents' | 'paid_cents' | 'invoice_id' | 'superbill_id' | 'voided_at'>
 
 /** The practice's side of a document the client receives: who, where, how to reach them. Nothing else. */
 export interface IssuerBlock {
@@ -181,7 +181,7 @@ export class PaymentsRepo {
         .sort((x, y) => byId.get(x.chargeId)!.service_date.localeCompare(byId.get(y.chargeId)!.service_date) || x.chargeId.localeCompare(y.chargeId))
         .map((a) => {
           const c = byId.get(a.chargeId)!
-          return { chargeId: c.id, serviceDate: c.service_date, description: serviceDescription(c.cpt_code), amountCents: a.amountCents, feeCents: c.fee_cents, balanceAfterCents: c.fee_cents - c.paid_cents - a.amountCents }
+          return { chargeId: c.id, serviceDate: c.service_date, description: c.service_name ?? serviceDescription(c.cpt_code ?? ''), amountCents: a.amountCents, feeCents: c.fee_cents, balanceAfterCents: c.fee_cents - c.paid_cents - a.amountCents }
         })
       const total = lines.reduce((s, l) => s + l.amountCents, 0)
       const snapshot: ReceiptSnapshot = {
@@ -368,7 +368,7 @@ export class BillingInvoicesRepo {
 
       const issuedAt = new Date().toISOString()
       const number = await nextNumber(tx, this.locationId, 'billing_invoices', formatInvoiceNumber)
-      const lines: InvoiceLine[] = charges.map((c) => ({ chargeId: c.id, serviceDate: c.service_date, description: serviceDescription(c.cpt_code), feeCents: c.fee_cents, paidAtIssueCents: c.paid_cents, dueCents: c.fee_cents - c.paid_cents }))
+      const lines: InvoiceLine[] = charges.map((c) => ({ chargeId: c.id, serviceDate: c.service_date, description: c.service_name ?? serviceDescription(c.cpt_code ?? ''), feeCents: c.fee_cents, paidAtIssueCents: c.paid_cents, dueCents: c.fee_cents - c.paid_cents }))
       const billed = lines.reduce((s, l) => s + l.feeCents, 0)
       const paid = lines.reduce((s, l) => s + l.paidAtIssueCents, 0)
       const snapshot: InvoiceSnapshot = {

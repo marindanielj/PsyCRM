@@ -5,7 +5,7 @@ import { Button } from '../../components/ui/button'
 import {
   type BillingMeta, type ChargeRow, type ChargeSuggestion, type InvoiceSummary, type ReceiptSummary, type SuperbillSummary, api,
 } from '../../lib/api'
-import { INVOICE_STATUS_LABELS, formatServiceDate, paymentState, serviceLabel } from '../../lib/billing'
+import { INVOICE_STATUS_LABELS, formatServiceDate, chargeTitle, paymentState } from '../../lib/billing'
 import { cn, formatMoneyExact } from '../../lib/utils'
 import { type ChargeDraft, ChargeDialog, draftFromCharge, draftFromSuggestion } from './BillingDialogs'
 import { ChargePaymentsDialog, DeleteChargeDialog } from './ChargeCorrections'
@@ -105,7 +105,7 @@ export function ContactBilling({ locationId, contactId, contactName, onChanged }
           <Button
             size="sm"
             variant="outline"
-            onClick={() => void openCharge({ contactId, serviceDate: todayYmd(), cptCode: '', modifiers: [], placeOfService: '11', units: 1, diagnosisCodes: [], feeCents: null })}
+            onClick={() => void openCharge({ contactId, serviceDate: todayYmd(), cptCode: '', serviceName: '', modifiers: [], placeOfService: '11', units: 1, diagnosisCodes: [], feeCents: null })}
           >
             <Plus className="h-4 w-4" /> Add charge
           </Button>
@@ -148,7 +148,7 @@ export function ContactBilling({ locationId, contactId, contactName, onChanged }
                 return (
                   <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2.5 text-sm">
                     <div className="min-w-0 flex-1">
-                      <div className="font-medium text-slate-900">{serviceLabel(c.cpt_code)}</div>
+                      <div className="font-medium text-slate-900">{chargeTitle(c)}</div>
                       <div className="text-xs text-slate-500">{formatServiceDate(c.service_date)}{c.invoice_number ? ` · ${c.invoice_number}` : ''}</div>
                     </div>
                     <span className="tabular-nums text-slate-700">{formatMoneyExact(c.fee_cents)}</span>

@@ -49,18 +49,29 @@ const chargeFields = {
   feeCents: z.number().int().min(0).max(MAX_MONEY_CENTS),
 }
 
-const createChargeSchema = z.object({
-  contactId: z.string().min(1),
-  ...chargeFields,
-  modifiers: chargeFields.modifiers.default([]),
-  units: chargeFields.units.default(1),
-  appointmentId: z.string().min(1).nullable().optional(),
-  sessionNoteId: z.string().min(1).nullable().optional(),
-})
+const serviceName = z.string().trim().min(1).max(80)
+
+// A session (a CPT code, usually a note and a diagnosis) or another service (a name and a fee, nothing clinical).
+const createChargeSchema = z
+  .object({
+    contactId: z.string().min(1),
+    ...chargeFields,
+    cptCode: chargeFields.cptCode.optional(),
+    serviceName: serviceName.optional(),
+    modifiers: chargeFields.modifiers.default([]),
+    placeOfService: chargeFields.placeOfService.default('11'),
+    units: chargeFields.units.default(1),
+    diagnosisCodes: chargeFields.diagnosisCodes.default([]),
+    appointmentId: z.string().min(1).nullable().optional(),
+    sessionNoteId: z.string().min(1).nullable().optional(),
+  })
+  .refine((b) => (b.cptCode === undefined) !== (b.serviceName === undefined), { message: 'code_or_service', path: ['cptCode'] })
+  .refine((b) => b.serviceName === undefined || (!b.sessionNoteId && b.modifiers.length === 0 && b.diagnosisCodes.length === 0), { message: 'service_is_not_clinical', path: ['serviceName'] })
 
 const patchChargeSchema = z.object({
   serviceDate: chargeFields.serviceDate.optional(),
   cptCode: chargeFields.cptCode.optional(),
+  serviceName: serviceName.optional(),
   modifiers: chargeFields.modifiers.optional(),
   placeOfService: chargeFields.placeOfService.optional(),
   units: chargeFields.units.optional(),
@@ -84,6 +95,8 @@ const profileSchema = z.object({
   /** A new tax id, or null to remove it. Write-only: it is never returned. */
   taxId: z.string().trim().max(20).nullable().optional(),
   fees: z.record(z.string(), z.number().int().min(0).max(MAX_MONEY_CENTS)).optional(),
+  /** The catalogue of other services, replaced as a whole. */
+  services: z.array(z.object({ id: z.string().min(1).max(40).optional(), name: serviceName, feeCents: z.number().int().min(0).max(MAX_MONEY_CENTS) })).max(30).optional(),
 })
 
 const STATUS: Record<ChargeError, 400 | 404 | 409 | 422> = {
@@ -97,6 +110,7 @@ const STATUS: Record<ChargeError, 400 | 404 | 409 | 422> = {
   unknown_note: 422,
   unknown_appointment: 422,
   note_already_charged: 409,
+  wrong_kind: 422,
   charge_has_note: 409,
   nothing_to_change: 400,
 }
@@ -139,7 +153,8 @@ export function billingRoute(deps: {
       if (!parsed) return c.json({ error: 'invalid_tax_id' }, 422)
       taxId = parsed
     }
-    const saved = await profile(c).save({ npi: body.npi, taxonomy: body.taxonomy, telehealthPos: body.telehealthPos, taxId, fees: body.fees }, deps.secret, ctx(c))
+    if (body.services && new Set(body.services.map((x) => x.name.toLowerCase())).size !== body.services.length) return c.json({ error: 'duplicate_service' }, 422)
+    const saved = await profile(c).save({ npi: body.npi, taxonomy: body.taxonomy, telehealthPos: body.telehealthPos, taxId, fees: body.fees, services: body.services }, deps.secret, ctx(c))
     return c.json({ ok: true, profile: saved })
   })
 
@@ -172,7 +187,8 @@ export function billingRoute(deps: {
   })
 
   app.post('/charges', zValidator('json', createChargeSchema), async (c) => {
-    const r = await charges(c).create(c.req.valid('json'), c.get('operatorId'), ctx(c))
+    const body = c.req.valid('json')
+    const r = await charges(c).create({ ...body, cptCode: body.cptCode ?? null }, c.get('operatorId'), ctx(c))
     return r.ok ? c.json({ ok: true, charge: r.charge }, 201) : c.json({ error: r.error }, STATUS[r.error])
   })
 

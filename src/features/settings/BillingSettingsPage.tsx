@@ -19,6 +19,8 @@ export function BillingSettingsPage() {
   const [taxonomy, setTaxonomy] = useState('')
   const [pos, setPos] = useState<'10' | '02'>('10')
   const [fees, setFees] = useState<Record<string, string>>({})
+  // Other services the practice charges for (a certificate, a letter): a name and a usual fee. `id` is empty for a new row.
+  const [services, setServices] = useState<{ id: string; name: string; fee: string }[]>([])
   const [newTaxId, setNewTaxId] = useState('')
   const [removeTaxId, setRemoveTaxId] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -32,6 +34,7 @@ export function BillingSettingsPage() {
     setTaxonomy(p.taxonomy)
     setPos(p.telehealthPos)
     setFees(Object.fromEntries(Object.entries(p.fees).map(([k, v]) => [k, centsToInput(v)])))
+    setServices(p.services.map((x) => ({ id: x.id, name: x.name, fee: centsToInput(x.feeCents) })))
     setNewTaxId('')
     setRemoveTaxId(false)
   }
@@ -57,9 +60,11 @@ export function BillingSettingsPage() {
   const usingSsn = removeTaxId || newTaxId.trim() !== '' ? /^\d{3}-?\d{2}-?\d{4}$/.test(newTaxId.trim()) : profile.taxIdType === 'ssn'
 
   const badFee = Object.values(fees).some((v) => v.trim() !== '' && dollarsToCents(v) === null)
+  const badService = services.some((x) => !x.name.trim() || dollarsToCents(x.fee) === null)
+  const dupService = new Set(services.map((x) => x.name.trim().toLowerCase())).size !== services.length
 
   async function save() {
-    if (busy || badFee || !loc) return
+    if (busy || badFee || badService || dupService || !loc) return
     setBusy(true)
     setError(null)
     setNote(null)
@@ -74,6 +79,7 @@ export function BillingSettingsPage() {
         taxonomy: taxonomy.trim(),
         telehealthPos: pos,
         fees: feeCents,
+        services: services.map((x) => ({ ...(x.id ? { id: x.id } : {}), name: x.name.trim(), feeCents: dollarsToCents(x.fee)! })),
         ...(newTaxId.trim() ? { taxId: newTaxId.trim() } : removeTaxId ? { taxId: null } : {}),
       })
       adopt(r.profile)
@@ -150,10 +156,32 @@ export function BillingSettingsPage() {
             {badFee && <p role="alert" className="mt-1 text-xs font-medium text-rose-600">Use a plain amount like 110 or 110.50.</p>}
           </div>
 
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">Other services</h2>
+            <p className="mt-1 text-xs text-slate-500">Things you charge for that are not therapy sessions, such as a medical certificate or a letter. They are offered when you add a charge, and appear by name on invoices and receipts, never on a superbill. Changing or removing one here does not alter charges already made.</p>
+            {services.length > 0 && (
+              <ul className="mt-3 divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+                {services.map((x, i) => (
+                  <li key={x.id || `new-${i}`} className="flex flex-wrap items-center gap-2 px-3 py-2">
+                    <Input aria-label={`Service ${i + 1} name`} className="min-w-0 flex-1" maxLength={80} value={x.name} placeholder="e.g. Medical certificate" onChange={(e) => setServices(services.map((y, j) => (j === i ? { ...y, name: e.target.value } : y)))} />
+                    <span className="text-sm text-slate-400">$</span>
+                    <Input aria-label={`Service ${i + 1} fee`} inputMode="decimal" className="w-24 text-right" value={x.fee} placeholder="0.00" onChange={(e) => setServices(services.map((y, j) => (j === i ? { ...y, fee: e.target.value } : y)))} />
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setServices(services.filter((_, j) => j !== i))}>Remove</Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="mt-2">
+              <Button type="button" variant="outline" size="sm" disabled={services.length >= 30} onClick={() => setServices([...services, { id: '', name: '', fee: '' }])}>Add a service</Button>
+            </div>
+            {badService && <p role="alert" className="mt-1 text-xs font-medium text-rose-600">Each service needs a name and a fee like 75 or 75.50.</p>}
+            {dupService && !badService && <p role="alert" className="mt-1 text-xs font-medium text-rose-600">Two services have the same name.</p>}
+          </div>
+
           {error && <p role="alert" className="text-sm font-medium text-rose-600">{error}</p>}
           {note && <p role="status" className="text-sm font-medium text-emerald-700">{note}</p>}
           <div className="flex gap-2">
-            <Button disabled={busy || badFee} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</Button>
+            <Button disabled={busy || badFee || badService || dupService} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</Button>
             <Button variant="outline" disabled={busy} onClick={() => adopt(profile)}>Discard changes</Button>
           </div>
         </div>

@@ -2140,3 +2140,12 @@ CREATE TABLE IF NOT EXISTS contact_files (
   CONSTRAINT contact_file_delete_complete CHECK ((deleted_at IS NULL) = (delete_reason IS NULL))
 );
 CREATE INDEX IF NOT EXISTS contact_files_by_contact ON contact_files(location_id, contact_id, uploaded_at DESC);
+
+-- A charge is either a therapy session (a CPT code) or another service the practice sells, such as a medical certificate or a
+-- letter (a name chosen from the practice's catalogue, kept on the charge so later edits to the catalogue do not rewrite it).
+-- A service has no CPT code, no diagnosis and no note, and never goes on a superbill; its invoice and receipt line is its name.
+ALTER TABLE charges ADD COLUMN IF NOT EXISTS service_name text CHECK (service_name IS NULL OR char_length(service_name) BETWEEN 1 AND 80);
+ALTER TABLE charges ALTER COLUMN cpt_code DROP NOT NULL;
+ALTER TABLE charges DROP CONSTRAINT IF EXISTS charge_session_or_service;
+ALTER TABLE charges ADD CONSTRAINT charge_session_or_service CHECK ((cpt_code IS NOT NULL) <> (service_name IS NOT NULL));
+
