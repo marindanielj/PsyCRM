@@ -160,6 +160,51 @@ test('a note stops being offered once charged, and is offered again if that char
   expect((await s.call(s.A, 'GET', '/suggestions')).body.suggestions.map((x: any) => x.note_id).sort()).toEqual(['n1', 'n2'])
 })
 
+test('a charge entered before the note was signed (same day, no note linked) keeps the note from being offered again', async () => {
+  const s = await setup()
+  const first = (await s.call(s.A, 'GET', '/suggestions')).body.suggestions.find((x: any) => x.note_id === 'n1')
+  const early = await s.call(s.A, 'POST', '/charges', s.charge({ contactId: first.contact_id, serviceDate: first.service_date }))
+  expect(early.status).toBe(201)
+  expect((await s.call(s.A, 'GET', '/suggestions')).body.suggestions.map((x: any) => x.note_id)).not.toContain('n1')
+  // voiding that charge brings the offer back
+  await s.call(s.A, 'POST', `/charges/${early.body.charge.id}/void`, { reason: 'Entered by mistake' })
+  expect((await s.call(s.A, 'GET', '/suggestions')).body.suggestions.map((x: any) => x.note_id)).toContain('n1')
+})
+
+test('an earlier charge can be linked to the signed note of its session, once, and only for the same client', async () => {
+  const s = await setup()
+  const early = (await s.call(s.A, 'POST', '/charges', s.charge({ serviceDate: '2026-12-30' }))).body.charge.id // a date no note has: nothing matches it automatically
+  expect((await s.call(s.A, 'GET', '/suggestions')).body.suggestions.map((x: any) => x.note_id)).toContain('n1')
+  expect((await s.call(s.A, 'POST', `/charges/${early}/link-note`, { noteId: 'n3' })).body.error).toBe('unknown_note') // a draft
+  expect((await s.call(s.A, 'POST', `/charges/${early}/link-note`, { noteId: 'nb' })).body.error).toBe('unknown_note') // another practice's
+  expect((await s.call(s.B, 'POST', `/charges/${early}/link-note`, { noteId: 'nb' })).status).toBe(404) // not their charge
+  const ok = await s.call(s.A, 'POST', `/charges/${early}/link-note`, { noteId: 'n1' })
+  expect(ok.status).toBe(200)
+  expect(ok.body.charge.session_note_id).toBe('n1')
+  expect((await s.call(s.A, 'GET', '/suggestions')).body.suggestions.map((x: any) => x.note_id)).not.toContain('n1')
+  expect((await s.call(s.A, 'POST', `/charges/${early}/link-note`, { noteId: 'n2' })).body.error).toBe('charge_has_note')
+  const other = (await s.call(s.A, 'POST', '/charges', s.charge({ serviceDate: '2026-12-29' }))).body.charge.id
+  expect((await s.call(s.A, 'POST', `/charges/${other}/link-note`, { noteId: 'n1' })).body.error).toBe('note_already_charged')
+  expect(await s.db.query("SELECT 1 FROM audit_log WHERE action = 'charge.note_linked'")).toHaveLength(1)
+})
+
+test('a session can be set aside from billing and offered again; only signed notes of this practice', async () => {
+  const s = await setup()
+  const ids = async (q = '') => (await s.call(s.A, 'GET', `/suggestions${q}`)).body.suggestions.map((x: any) => x.note_id)
+  expect((await s.call(s.A, 'POST', '/suggestions/n3/dismiss')).status).toBe(404) // a draft
+  expect((await s.call(s.A, 'POST', '/suggestions/nb/dismiss')).status).toBe(404) // another practice's
+  expect((await s.call(s.A, 'POST', '/suggestions/n1/dismiss')).status).toBe(200)
+  expect((await s.call(s.A, 'POST', '/suggestions/n1/dismiss')).status).toBe(200) // idempotent
+  expect(await ids()).not.toContain('n1')
+  expect(await ids('?dismissed=1')).toEqual(['n1'])
+  expect(await s.db.query("SELECT 1 FROM audit_log WHERE action = 'charge.note_dismissed'")).toHaveLength(1)
+  expect((await s.call(s.B, 'DELETE', '/suggestions/n1/dismiss')).status).toBe(404)
+  expect((await s.call(s.A, 'DELETE', '/suggestions/n1/dismiss')).status).toBe(200)
+  expect(await ids()).toContain('n1')
+  expect(await ids('?dismissed=1')).toEqual([])
+  expect((await s.call(s.A, 'DELETE', '/suggestions/n1/dismiss')).status).toBe(404) // nothing to restore
+})
+
 // --- charges ---------------------------------------------------------------------------------------------------
 
 test('a charge is validated: codes have the right shape and are normalised, money is whole cents', async () => {

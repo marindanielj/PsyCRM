@@ -9,6 +9,7 @@ import { INVOICE_STATUS_LABELS, formatServiceDate, paymentState, serviceLabel } 
 import { cn, formatMoneyExact } from '../../lib/utils'
 import { type ChargeDraft, ChargeDialog, draftFromCharge, draftFromSuggestion } from './BillingDialogs'
 import { ChargePaymentsDialog, DeleteChargeDialog } from './ChargeCorrections'
+import { LinkChargeDialog } from './LinkChargeDialog'
 import { InvoiceDialog, RecordPaymentDialog } from './PaymentDialogs'
 
 const STATE_STYLE = {
@@ -21,6 +22,7 @@ type Dialog =
   | { kind: 'charge'; draft: ChargeDraft; editing?: ChargeRow }
   | { kind: 'payments'; charge: ChargeRow }
   | { kind: 'delete'; charge: ChargeRow }
+  | { kind: 'link'; suggestion: ChargeSuggestion }
   | { kind: 'pay'; charge: ChargeRow }
   | { kind: 'invoice'; charge: ChargeRow }
   | null
@@ -124,7 +126,11 @@ export function ContactBilling({ locationId, contactId, contactName, onChanged }
                 {suggestions.map((s) => (
                   <li key={s.note_id} className="flex items-center justify-between gap-2">
                     <span className="text-slate-600">{formatServiceDate(s.service_date)}</span>
-                    <Button size="sm" variant="outline" onClick={() => void openCharge(draftFromSuggestion(s))}>Review &amp; add</Button>
+                    <span className="flex gap-2">
+                      <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: 'link', suggestion: s })}>Link existing charge</Button>
+                      <Button size="sm" variant="ghost" title="Stop offering this session for billing" onClick={() => void api.billing.dismissSuggestion(locationId, s.note_id).finally(() => void reload())}>Don’t bill</Button>
+                      <Button size="sm" variant="outline" onClick={() => void openCharge(draftFromSuggestion(s))}>Review &amp; add</Button>
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -193,6 +199,7 @@ export function ContactBilling({ locationId, contactId, contactName, onChanged }
         />
       )}
       {dialog?.kind === 'payments' && <ChargePaymentsDialog loc={locationId} charge={dialog.charge} onClose={changed} onChanged={() => { void reload(); onChanged?.() }} />}
+      {dialog?.kind === 'link' && <LinkChargeDialog loc={locationId} suggestion={dialog.suggestion} onClose={() => setDialog(null)} onLinked={changed} />}
       {dialog?.kind === 'delete' && <DeleteChargeDialog loc={locationId} charge={dialog.charge} onClose={() => setDialog(null)} onDeleted={changed} />}
       {dialog?.kind === 'pay' && (
         <RecordPaymentDialog loc={locationId} contactId={contactId} clientName={contactName} charges={[dialog.charge]} onClose={() => setDialog(null)} onRecorded={(id) => { onChanged?.(); navigate(`/billing/receipts/${id}`) }} />

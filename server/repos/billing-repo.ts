@@ -194,7 +194,7 @@ export interface ChargeInput {
 
 export type ChargePatch = Partial<Pick<ChargeInput, 'serviceDate' | 'cptCode' | 'modifiers' | 'placeOfService' | 'units' | 'diagnosisCodes' | 'feeCents'>>
 
-export type ChargeError = 'not_found' | 'voided' | 'issued' | 'on_invoice' | 'has_payments' | 'overpaid' | 'unknown_contact' | 'unknown_note' | 'unknown_appointment' | 'note_already_charged' | 'nothing_to_change'
+export type ChargeError = 'not_found' | 'voided' | 'issued' | 'on_invoice' | 'has_payments' | 'overpaid' | 'unknown_contact' | 'unknown_note' | 'unknown_appointment' | 'note_already_charged' | 'charge_has_note' | 'nothing_to_change'
 export type ChargeResult = { ok: true; charge: Charge } | { ok: false; error: ChargeError }
 
 /** What the therapist is offered for a signed note that has no charge yet: everything pre-filled, nothing fixed. */
@@ -269,10 +269,10 @@ export class ChargesRepo {
   }
 
   /**
-   * Signed, undeleted notes that have no live charge, with the charge pre-filled from the session. The fee is the usual fee
+   * Signed, undeleted notes that have no live charge and were not dismissed (`dismissed`: only the dismissed ones) (linked to the note, or entered earlier for the same appointment / day), with the charge pre-filled from the session. The fee is the usual fee
    * for that code from Settings → Billing, else the Practice honorarium (intake or session) when it reads as money.
    */
-  async suggestions(profile: BillingProfile, practiceFeeCents: { session: number | null; intake: number | null } = { session: null, intake: null }, contactId?: string): Promise<ChargeSuggestion[]> {
+  async suggestions(profile: BillingProfile, practiceFeeCents: { session: number | null; intake: number | null } = { session: null, intake: null }, contactId?: string, dismissed = false): Promise<ChargeSuggestion[]> {
     const rows = await this.db.query<{
       note_id: string; contact_id: string; contact_name: string | null; appointment_id: string | null; service_date: string
       session_type: string; modality: string; duration_min: number | null; diagnosis_codes: string[] | null; appt_minutes: number | null
@@ -285,7 +285,15 @@ export class ChargesRepo {
          LEFT JOIN appointments a ON a.id = n.appointment_id AND a.location_id = n.location_id
         WHERE n.location_id = $1 AND n.status = 'signed' AND n.deleted_at IS NULL
           AND NOT EXISTS (SELECT 1 FROM charges ch WHERE ch.session_note_id = n.id AND ch.voided_at IS NULL)
+          -- Already billed before the note was finished: a live charge not tied to any note, for the same appointment,
+          -- or (when it names no appointment) for the same client on the same day.
+          AND NOT EXISTS (
+            SELECT 1 FROM charges ch
+             WHERE ch.location_id = n.location_id AND ch.contact_id = n.contact_id AND ch.voided_at IS NULL AND ch.session_note_id IS NULL
+               AND ((n.appointment_id IS NOT NULL AND ch.appointment_id = n.appointment_id)
+                    OR (ch.appointment_id IS NULL AND ch.service_date = n.session_date)))
           AND ($2::text IS NULL OR n.contact_id = $2)
+          AND ${dismissed ? '' : 'NOT '}EXISTS (SELECT 1 FROM billing_dismissals d WHERE d.note_id = n.id)
         ORDER BY n.session_date DESC, n.created_at DESC
         LIMIT 200`,
       [this.locationId, contactId ?? null],
@@ -309,6 +317,27 @@ export class ChargesRepo {
         diagnosis_codes: r.diagnosis_codes ?? [],
         fee_cents: !cpt ? null : profile.fees[cpt] !== undefined ? profile.fees[cpt]! : cpt === '90791' ? practiceFeeCents.intake : practiceFeeCents.session,
       }
+    })
+  }
+
+  /** Stop offering a signed note under "Ready to bill" (idempotent), or offer it again. */
+  async dismissNote(noteId: string, operatorId: string, ctx: Ctx): Promise<{ ok: true } | { ok: false; error: 'unknown_note' }> {
+    return this.db.transaction(async (tx) => {
+      const n = (await tx.query<{ contact_id: string }>("SELECT contact_id FROM session_notes WHERE location_id = $1 AND id = $2 AND status = 'signed' AND deleted_at IS NULL", [this.locationId, noteId]))[0]
+      if (!n) return { ok: false as const, error: 'unknown_note' as const }
+      const ins = await tx.query('INSERT INTO billing_dismissals (note_id, location_id, dismissed_by) VALUES ($1,$2,$3) ON CONFLICT (note_id) DO NOTHING RETURNING note_id', [noteId, this.locationId, operatorId])
+      if (ins.length > 0) await audit(tx, this.locationId, { action: 'charge.note_dismissed', entityType: 'session_note', entityId: noteId, contactId: n.contact_id, ...ctx })
+      return { ok: true as const }
+    })
+  }
+
+  async restoreNote(noteId: string, ctx: Ctx): Promise<{ ok: true } | { ok: false; error: 'unknown_note' }> {
+    return this.db.transaction(async (tx) => {
+      const gone = await tx.query<{ contact_id: string }>(
+        'DELETE FROM billing_dismissals d USING session_notes n WHERE d.note_id = $2 AND d.location_id = $1 AND n.id = d.note_id RETURNING n.contact_id', [this.locationId, noteId])
+      if (gone.length === 0) return { ok: false as const, error: 'unknown_note' as const }
+      await audit(tx, this.locationId, { action: 'charge.note_restored', entityType: 'session_note', entityId: noteId, contactId: gone[0]!.contact_id, ...ctx })
+      return { ok: true as const }
     })
   }
 
@@ -339,6 +368,31 @@ export class ChargesRepo {
       })
     } catch (err) {
       // Two requests for the same note raced past the check above; the partial unique index decided.
+      if (isUniqueViolation(err)) return { ok: false, error: 'note_already_charged' }
+      throw err
+    }
+  }
+
+  /**
+   * Ties a charge entered earlier to the signed note of that session. Only the link changes: amounts and fiscal data stay as
+   * they were, so it is allowed even when the charge is already on an invoice or a superbill (their content is frozen).
+   */
+  async linkNote(chargeId: string, noteId: string, ctx: Ctx): Promise<ChargeResult> {
+    try {
+      return await this.db.transaction(async (tx): Promise<ChargeResult> => {
+        const cur = (await tx.query<Charge>(`SELECT ${CHARGE_COLS} FROM charges ch WHERE ch.location_id = $1 AND ch.id = $2 FOR UPDATE`, [this.locationId, chargeId]))[0]
+        if (!cur) return { ok: false, error: 'not_found' }
+        if (cur.voided_at) return { ok: false, error: 'voided' }
+        if (cur.session_note_id) return { ok: false, error: 'charge_has_note' }
+        const n = await tx.query("SELECT 1 FROM session_notes WHERE location_id = $1 AND id = $2 AND contact_id = $3 AND status = 'signed' AND deleted_at IS NULL", [this.locationId, noteId, cur.contact_id])
+        if (n.length === 0) return { ok: false, error: 'unknown_note' }
+        const dup = await tx.query('SELECT 1 FROM charges WHERE session_note_id = $1 AND voided_at IS NULL', [noteId])
+        if (dup.length > 0) return { ok: false, error: 'note_already_charged' }
+        const rows = await tx.query<Charge>(`UPDATE charges SET session_note_id = $3 WHERE location_id = $1 AND id = $2 RETURNING ${CHARGE_COLS.replace(/ch\./g, '')}`, [this.locationId, chargeId, noteId])
+        await audit(tx, this.locationId, { action: 'charge.note_linked', entityType: 'charge', entityId: chargeId, contactId: cur.contact_id, details: { noteId }, ...ctx })
+        return { ok: true, charge: rows[0]! }
+      })
+    } catch (err) {
       if (isUniqueViolation(err)) return { ok: false, error: 'note_already_charged' }
       throw err
     }

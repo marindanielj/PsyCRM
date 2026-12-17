@@ -9,6 +9,7 @@ import { cn, formatMoneyExact } from '../../lib/utils'
 import { useTenant } from '../../state/location'
 import { type ChargeDraft, ChargeDialog, IssueDialog, ReasonDialog, draftFromCharge, draftFromSuggestion } from './BillingDialogs'
 import { ChargePaymentsDialog, DeleteChargeDialog } from './ChargeCorrections'
+import { LinkChargeDialog } from './LinkChargeDialog'
 import { InvoiceDialog, RecordPaymentDialog } from './PaymentDialogs'
 
 type Tab = 'charges' | 'invoices' | 'receipts' | 'superbills'
@@ -25,6 +26,7 @@ type Dialog =
   | { kind: 'payments'; charge: ChargeRow }
   | { kind: 'pay'; group: Group }
   | { kind: 'void'; charge: ChargeRow }
+  | { kind: 'link'; suggestion: ChargeSuggestion }
   | { kind: 'invoice'; group: Group }
   | { kind: 'superbill'; group: Group }
   | null
@@ -49,6 +51,8 @@ export function BillingPage() {
   const [profile, setProfile] = useState<BillingProfile | null>(null)
   const [contacts, setContacts] = useState<{ id: string; name: string }[]>([])
   const [suggestions, setSuggestions] = useState<ChargeSuggestion[]>([])
+  const [setAside, setSetAside] = useState<ChargeSuggestion[]>([])
+  const [showAside, setShowAside] = useState(false)
   const [charges, setCharges] = useState<ChargeRow[]>([])
   const [invoices, setInvoices] = useState<InvoiceSummary[]>([])
   const [receipts, setReceipts] = useState<ReceiptSummary[]>([])
@@ -61,14 +65,16 @@ export function BillingPage() {
     if (!loc) return
     const who = clientFilter || undefined
     try {
-      const [s, c, inv, rec, sb] = await Promise.all([
+      const [s, aside, c, inv, rec, sb] = await Promise.all([
         api.billing.suggestions(loc),
+        api.billing.suggestions(loc, undefined, true),
         api.billing.charges(loc, { status, ...(who ? { contactId: who } : {}) }),
         api.billing.invoices(loc, who),
         api.billing.receipts(loc, who),
         api.billing.superbills(loc, who),
       ])
       setSuggestions(s.suggestions)
+      setSetAside(aside.suggestions)
       setCharges(c.charges)
       setInvoices(inv.invoices)
       setReceipts(rec.receipts)
@@ -113,6 +119,7 @@ export function BillingPage() {
   const setupMissing = !profile.npi // the tax id is optional for a superbill
   const toggle = (id: string) => setSelected((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n })
   const done = () => { setDialog(null); void reload() }
+  const asideAction = async (fn: () => Promise<unknown>) => { try { await fn() } finally { void reload() } }
   const today = todayYmd()
   const tabLabel: Record<Tab, string> = {
     charges: 'Charges',
@@ -157,11 +164,33 @@ export function BillingPage() {
                       {s.diagnosis_codes.length > 0 ? ` · ${s.diagnosis_codes.join(', ')}` : ' · no diagnosis on the note'}
                     </div>
                   </div>
-                  <Button size="sm" variant="outline" onClick={() => setDialog({ kind: 'charge', draft: draftFromSuggestion(s) })}>Review &amp; add</Button>
+                  <div className="flex gap-2">
+                    <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: 'link', suggestion: s })}>Link existing charge</Button>
+                    <Button size="sm" variant="ghost" title="Stop offering this session for billing" onClick={() => void asideAction(() => api.billing.dismissSuggestion(loc, s.note_id))}>Don’t bill</Button>
+                    <Button size="sm" variant="outline" onClick={() => setDialog({ kind: 'charge', draft: draftFromSuggestion(s) })}>Review &amp; add</Button>
+                  </div>
                 </li>
               ))}
             </ul>
           </section>
+        )}
+
+        {setAside.length > 0 && (
+          <div className="mt-3 text-xs text-slate-500">
+            <button type="button" className="underline" aria-expanded={showAside} onClick={() => setShowAside((v) => !v)}>
+              {showAside ? 'Hide' : 'Show'} {setAside.length} {setAside.length === 1 ? 'session' : 'sessions'} set aside from billing
+            </button>
+            {showAside && (
+              <ul className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+                {setAside.filter((s) => !clientFilter || s.contact_id === clientFilter).map((s) => (
+                  <li key={s.note_id} className="flex items-center justify-between gap-3 px-3 py-2">
+                    <span className="text-slate-700">{s.contact_name ?? 'Client'} · {formatServiceDate(s.service_date)}</span>
+                    <Button size="sm" variant="ghost" onClick={() => void asideAction(() => api.billing.restoreSuggestion(loc, s.note_id))}>Offer again</Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
 
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
@@ -344,6 +373,7 @@ export function BillingPage() {
       {dialog?.kind === 'pay' && <RecordPaymentDialog loc={loc} contactId={dialog.group.contactId} clientName={dialog.group.name} charges={dialog.group.charges} onClose={() => setDialog(null)} onRecorded={(id) => navigate(`/billing/receipts/${id}`)} />}
       {dialog?.kind === 'invoice' && <InvoiceDialog loc={loc} clientName={dialog.group.name} contactId={dialog.group.contactId} charges={dialog.group.charges} onClose={() => setDialog(null)} onIssued={(id) => navigate(`/billing/invoices/${id}`)} />}
       {dialog?.kind === 'superbill' && <IssueDialog loc={loc} clientName={dialog.group.name} contactId={dialog.group.contactId} charges={dialog.group.charges} onClose={() => setDialog(null)} onIssued={(id) => navigate(`/billing/superbills/${id}`)} />}
+      {dialog?.kind === 'link' && <LinkChargeDialog loc={loc} suggestion={dialog.suggestion} onClose={() => setDialog(null)} onLinked={() => done()} />}
       {dialog?.kind === 'void' && <DeleteChargeDialog loc={loc} charge={dialog.charge} onClose={() => setDialog(null)} onDeleted={() => done()} />}
     </div>
   )
