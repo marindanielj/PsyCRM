@@ -22,6 +22,7 @@ export const MISSING_MESSAGES: Record<string, string> = {
   client_date_of_birth: 'This client has no date of birth on file.',
   charge_no_diagnosis: 'A charge has no diagnosis code. Edit it and add one.',
   charge_zero_fee: 'A charge has no fee. Edit it and set the amount.',
+  charge_not_session: 'A superbill is for therapy sessions only. Take out the charges for other services (a certificate, a letter); they go on an invoice.',
 }
 
 /** One line per distinct reason, with a count when several charges share it. */
@@ -45,6 +46,8 @@ export const BILLING_MESSAGES: Record<string, string> = {
   unknown_appointment: 'That appointment does not belong to this client.',
   note_already_charged: 'That session already has a charge.',
   charge_has_note: 'That charge is already linked to a session note.',
+  wrong_kind: 'A service has no code, diagnosis or modifiers, and a session has no service name.',
+  duplicate_service: 'Two services have the same name.',
   overpaid: 'That is more than what is still owed on a charge. Lower the amount.',
   has_payments: 'This charge has a payment. Use Delete to remove the payment with it, or take it out of the payment first.',
   paid_mismatch: 'A charge has a payment that was recorded in an older way and does not match its receipts. Please contact support before recording another.',
@@ -84,6 +87,11 @@ export function formatDateEs(ymd: string | null | undefined): string {
 }
 
 /** A generic service name for a code (English, for the therapist). The contact record shows this, never the CPT code itself. */
+/** What a charge is called on screen: the service's name, or the kind of session its code means. */
+export function chargeTitle(c: { cpt_code: string | null; service_name: string | null }): string {
+  return c.service_name ?? serviceLabel(c.cpt_code ?? '')
+}
+
 export function serviceLabel(cpt: string): string {
   if (cpt === '90791') return 'Initial evaluation'
   if (cpt === '90832' || cpt === '90834' || cpt === '90837') return 'Individual session'

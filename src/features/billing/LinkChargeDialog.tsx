@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Button } from '../../components/ui/button'
 import { type ChargeRow, type ChargeSuggestion, api } from '../../lib/api'
-import { formatServiceDate, serviceLabel } from '../../lib/billing'
+import { chargeTitle, formatServiceDate } from '../../lib/billing'
 import { formatMoneyExact } from '../../lib/utils'
 import { Modal, apiMessage } from './BillingDialogs'
 
@@ -51,8 +51,8 @@ export function LinkChargeDialog({ loc, suggestion, onClose, onLinked }: { loc: 
           {sorted.map((c) => (
             <li key={c.id} className="flex items-center justify-between gap-3 py-2">
               <div className="min-w-0 text-sm">
-                <div className="font-medium text-slate-900">{formatServiceDate(c.service_date)} · {serviceLabel(c.cpt_code)}</div>
-                <div className="text-xs text-slate-500">{c.cpt_code} · {formatMoneyExact(c.fee_cents)}{c.invoice_number ? ` · ${c.invoice_number}` : ''}{c.superbill_number ? ` · ${c.superbill_number}` : ''}</div>
+                <div className="font-medium text-slate-900">{formatServiceDate(c.service_date)} · {chargeTitle(c)}</div>
+                <div className="text-xs text-slate-500">{c.cpt_code ? `${c.cpt_code} · ` : ''}{formatMoneyExact(c.fee_cents)}{c.invoice_number ? ` · ${c.invoice_number}` : ''}{c.superbill_number ? ` · ${c.superbill_number}` : ''}</div>
               </div>
               <Button size="sm" variant="outline" disabled={busyId !== null} onClick={() => void link(c)}>{busyId === c.id ? 'Linking…' : 'Link'}</Button>
             </li>

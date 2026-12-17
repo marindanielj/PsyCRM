@@ -13,7 +13,7 @@ import { Modal, apiMessage } from './BillingDialogs'
  * on it. Nothing is erased: each step voids, with a reason, and stays in the record ("Voided" in the lists).
  */
 
-const label = (c: ChargeRow) => `${c.cpt_code} · ${formatServiceDate(c.service_date)}`
+const label = (c: ChargeRow) => `${c.service_name ?? c.cpt_code} · ${formatServiceDate(c.service_date)}`
 
 /** The payments on one charge, each with a way to take this charge out of it. */
 export function ChargePaymentsDialog({ loc, charge, onClose, onChanged }: { loc: string; charge: ChargeRow; onClose: () => void; onChanged: () => void }) {

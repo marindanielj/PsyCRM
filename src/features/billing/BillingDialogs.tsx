@@ -1,8 +1,8 @@
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
-import { ApiError, type BillingMeta, type ChargeInput, type ChargeRow, type ChargeSuggestion, type MissingItem, api } from '../../lib/api'
+import { ApiError, type BillingMeta, type ChargeInput, type ChargeRow, type ChargeSuggestion, type MissingItem, type ServiceItem, api } from '../../lib/api'
 import { billingMessage, centsToInput, dollarsToCents, describeMissing } from '../../lib/billing'
 import { formatMoneyExact } from '../../lib/utils'
 
@@ -38,6 +38,8 @@ export interface ChargeDraft {
   contactId: string
   serviceDate: string
   cptCode: string
+  /** Filled for a service other than a therapy session (a certificate, a letter); then cptCode is empty. */
+  serviceName?: string
   modifiers: string[]
   placeOfService: string
   units: number
@@ -53,7 +55,7 @@ export const draftFromSuggestion = (s: ChargeSuggestion): ChargeDraft => ({
 })
 
 export const draftFromCharge = (c: ChargeRow): ChargeDraft => ({
-  contactId: c.contact_id, serviceDate: c.service_date, cptCode: c.cpt_code, modifiers: c.modifiers, placeOfService: c.place_of_service,
+  contactId: c.contact_id, serviceDate: c.service_date, cptCode: c.cpt_code ?? '', serviceName: c.service_name ?? '', modifiers: c.modifiers, placeOfService: c.place_of_service,
   units: c.units, diagnosisCodes: c.diagnosis_codes, feeCents: c.fee_cents,
 })
 
@@ -79,13 +81,34 @@ export function ChargeDialog({ loc, meta, contacts, draft, editingId, lockedBy, 
   const [units, setUnits] = useState(String(draft.units))
   const [dx, setDx] = useState(draft.diagnosisCodes.join(', '))
   const [fee, setFee] = useState(draft.feeCents === null ? '' : centsToInput(draft.feeCents))
+  // A charge is a therapy session or another service the practice sells (a certificate, a letter): no code, diagnosis or place.
+  const [kind, setKind] = useState<'session' | 'service'>(draft.serviceName ? 'service' : 'session')
+  const [catalogue, setCatalogue] = useState<ServiceItem[]>([])
+  const [serviceChoice, setServiceChoice] = useState('')
+  const [serviceName, setServiceName] = useState(draft.serviceName ?? '')
+  const kindFixed = Boolean(editingId || draft.sessionNoteId)
+  useEffect(() => {
+    if (kind !== 'service' || kindFixed) return
+    let live = true
+    api.billing.profile(loc).then((r) => live && setCatalogue(r.profile.services)).catch(() => undefined)
+    return () => { live = false }
+  }, [loc, kind, kindFixed])
+  function chooseService(id: string) {
+    setServiceChoice(id)
+    const item = catalogue.find((x) => x.id === id)
+    if (item) {
+      setServiceName(item.name)
+      setFee(centsToInput(item.feeCents))
+    } else setServiceName('')
+  }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const cpt = (cptChoice === 'other' ? customCpt : cptChoice).trim().toUpperCase()
   const feeCents = dollarsToCents(fee)
   const unitsN = Number(units)
-  const ready = Boolean(contactId && date && cpt && feeCents !== null && Number.isInteger(unitsN) && unitsN >= 1)
+  const isService = kind === 'service'
+  const ready = Boolean(contactId && date && (isService ? serviceName.trim() : cpt) && feeCents !== null && Number.isInteger(unitsN) && unitsN >= 1)
   const allLocked = lockedBy?.kind === 'superbill'
   const shownLocked = Boolean(lockedBy) // date, service, units and fee
 
@@ -93,12 +116,14 @@ export function ChargeDialog({ loc, meta, contacts, draft, editingId, lockedBy, 
     if (!ready || busy || feeCents === null) return
     setBusy(true)
     setError(null)
-    const input: ChargeInput = {
+    const input: ChargeInput = isService
+      ? { contactId, serviceDate: date, serviceName: serviceName.trim(), units: unitsN, feeCents }
+      : {
       contactId, serviceDate: date, cptCode: cpt, modifiers: mods, placeOfService: pos, units: unitsN, feeCents,
       diagnosisCodes: dx.split(/[\s,;]+/).map((c) => c.trim()).filter(Boolean),
-      ...(draft.appointmentId ? { appointmentId: draft.appointmentId } : {}),
-      ...(draft.sessionNoteId ? { sessionNoteId: draft.sessionNoteId } : {}),
     }
+    if (draft.appointmentId) input.appointmentId = draft.appointmentId
+    if (draft.sessionNoteId) input.sessionNoteId = draft.sessionNoteId
     try {
       if (editingId) {
         const { contactId: _c, appointmentId: _a, sessionNoteId: _n, ...patch } = input
@@ -130,10 +155,32 @@ export function ChargeDialog({ loc, meta, contacts, draft, editingId, lockedBy, 
             {contacts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </div>
+        {!kindFixed && (
+          <div className="sm:col-span-2" role="radiogroup" aria-label="What is being charged">
+            <span className="text-sm font-medium text-slate-700">What is being charged</span>
+            <div className="mt-1 flex gap-4 text-sm text-slate-700">
+              <label className="inline-flex items-center gap-1.5"><input type="radio" name="ch-kind" checked={kind === 'session'} onChange={() => setKind('session')} /> Therapy session</label>
+              <label className="inline-flex items-center gap-1.5"><input type="radio" name="ch-kind" checked={kind === 'service'} onChange={() => setKind('service')} /> Other service (certificate, letter…)</label>
+            </div>
+          </div>
+        )}
         <div>
           <Label htmlFor="ch-date">Date of service</Label>
           <Input id="ch-date" type="date" disabled={shownLocked} value={date} onChange={(e) => setDate(e.target.value)} />
         </div>
+        {isService ? (
+          <div>
+            <Label htmlFor="ch-service">Service</Label>
+            {!editingId && (
+              <select id="ch-service" value={serviceChoice} onChange={(e) => chooseService(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+                <option value="">{catalogue.length ? 'Choose from your list or write one…' : 'Write the service…'}</option>
+                {catalogue.map((x) => <option key={x.id} value={x.id}>{x.name} · {formatMoneyExact(x.feeCents)}</option>)}
+              </select>
+            )}
+            <Input aria-label="Service name" className={editingId ? '' : 'mt-2'} disabled={shownLocked} maxLength={80} placeholder="e.g. Medical certificate" value={serviceName} onChange={(e) => { setServiceName(e.target.value); setServiceChoice('') }} />
+            <p className="mt-1 text-xs text-slate-500">Appears by name on the invoice and receipt. It does not go on a superbill. Add usual services in Settings → Billing.</p>
+          </div>
+        ) : (<>
         <div>
           <Label htmlFor="ch-cpt">Service (CPT code)</Label>
           <select id="ch-cpt" disabled={shownLocked} value={cptChoice} onChange={(e) => setCptChoice(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
@@ -166,6 +213,7 @@ export function ChargeDialog({ loc, meta, contacts, draft, editingId, lockedBy, 
           <Input id="ch-dx" value={dx} placeholder="F41.1, F32.A" onChange={(e) => setDx(e.target.value)} />
           <p className="mt-1 text-xs text-slate-500">Separate with commas. Up to {meta.maxDiagnoses}. Needed before a superbill can be issued.</p>
         </div>
+        </>)}
         <div>
           <Label htmlFor="ch-fee">Fee ($)</Label>
           <Input id="ch-fee" inputMode="decimal" disabled={shownLocked} value={fee} placeholder="110.00" onChange={(e) => setFee(e.target.value)} />

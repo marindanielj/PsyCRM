@@ -205,6 +205,45 @@ test('a session can be set aside from billing and offered again; only signed not
   expect((await s.call(s.A, 'DELETE', '/suggestions/n1/dismiss')).status).toBe(404) // nothing to restore
 })
 
+test('the catalogue of other services is saved as a whole, keeps the ids it had, and refuses repeats', async () => {
+  const s = await setup()
+  const saved = (await s.call(s.A, 'PUT', '/profile', { services: [{ name: 'Certificación médica', feeCents: 7500 }, { name: 'Carta de baja', feeCents: 5000 }] })).body.profile.services
+  expect(saved).toMatchObject([{ name: 'Certificación médica', feeCents: 7500 }, { name: 'Carta de baja', feeCents: 5000 }])
+  expect(saved[0].id).toBeTruthy()
+  const again = (await s.call(s.A, 'PUT', '/profile', { services: [{ id: saved[0].id, name: 'Certificación médica', feeCents: 8000 }] })).body.profile.services
+  expect(again).toEqual([{ id: saved[0].id, name: 'Certificación médica', feeCents: 8000 }])
+  expect((await s.call(s.A, 'PUT', '/profile', { services: [{ name: 'Carta', feeCents: 1 }, { name: ' carta ', feeCents: 2 }] })).body.error).toBe('duplicate_service')
+  expect((await s.call(s.A, 'PUT', '/profile', { services: [{ name: '', feeCents: 1 }] })).status).toBe(400)
+  expect((await s.call(s.B, 'GET', '/profile')).body.profile.services).toEqual([]) // each practice has its own
+  expect(await s.db.query("SELECT details FROM audit_log WHERE action = 'billing.profile_updated' AND details = '{\"fields\":[\"services\"]}'::jsonb")).toHaveLength(2)
+})
+
+test('a service is a charge with a name instead of a CPT code; a session needs a code, and the two cannot be mixed', async () => {
+  const s = await setup()
+  const post = (over: Record<string, unknown>) => s.call(s.A, 'POST', '/charges', { contactId: 'c1', serviceDate: '2026-11-10', feeCents: 7500, ...over })
+  const ok = await post({ serviceName: ' Certificación médica ' })
+  expect(ok.status).toBe(201)
+  expect(ok.body.charge).toMatchObject({ cpt_code: null, service_name: 'Certificación médica', place_of_service: '11' })
+  expect((await post({})).status).toBe(400) // neither a code nor a name
+  expect((await post({ serviceName: 'Carta', cptCode: '90834', diagnosisCodes: ['F41.1'] })).status).toBe(400) // both
+  expect((await post({ serviceName: 'Carta', diagnosisCodes: ['F41.1'] })).status).toBe(400) // nothing clinical on a service
+  expect((await post({ serviceName: 'Carta', sessionNoteId: 'n1' })).status).toBe(400) // and never tied to a note
+  // a service is not offered as a session to bill
+  expect((await s.call(s.A, 'GET', '/suggestions')).body.suggestions.map((x: any) => x.note_id).sort()).toEqual(['n1', 'n2'])
+  // edits: the name, date and fee change; session fields do not
+  const id = ok.body.charge.id
+  expect((await s.call(s.A, 'PATCH', `/charges/${id}`, { serviceName: 'Certificación', feeCents: 8000 })).body.charge).toMatchObject({ service_name: 'Certificación', fee_cents: 8000 })
+  expect((await s.call(s.A, 'PATCH', `/charges/${id}`, { cptCode: '90834' })).body.error).toBe('wrong_kind')
+  expect((await s.call(s.A, 'PATCH', `/charges/${id}`, { diagnosisCodes: ['F41.1'] })).body.error).toBe('wrong_kind')
+  const session = (await s.call(s.A, 'POST', '/charges', s.charge())).body.charge.id
+  expect((await s.call(s.A, 'PATCH', `/charges/${session}`, { serviceName: 'Carta' })).body.error).toBe('wrong_kind')
+  // its balance counts like any other charge, and the log says a service was added without its name
+  expect((await s.call(s.A, 'GET', '/balance?contactId=c1')).body.balanceCents).toBe(8000 + 10000)
+  const logged = await s.db.query<{ details: any }>("SELECT details FROM audit_log WHERE action = 'charge.created' ORDER BY id")
+  expect(logged[0]!.details).toMatchObject({ service: true })
+  expect(JSON.stringify(logged[0]!.details)).not.toMatch(/Certificación/)
+})
+
 // --- charges ---------------------------------------------------------------------------------------------------
 
 test('a charge is validated: codes have the right shape and are normalised, money is whole cents', async () => {

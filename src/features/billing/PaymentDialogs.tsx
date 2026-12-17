@@ -63,7 +63,7 @@ export function RecordPaymentDialog({ loc, contactId, clientName, charges, onClo
             {lines.map(({ c, cents }) => (
               <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2">
                 <div className="min-w-0 text-sm">
-                  <div className="font-medium text-slate-900">{formatServiceDate(c.service_date)} <span className="font-mono text-slate-500">{c.cpt_code}</span></div>
+                  <div className="font-medium text-slate-900">{formatServiceDate(c.service_date)} <span className={c.cpt_code ? 'font-mono text-slate-500' : 'text-slate-500'}>{c.cpt_code ?? c.service_name}</span></div>
                   <div className="text-xs text-slate-500">Fee {formatMoneyExact(c.fee_cents)} · paid {formatMoneyExact(c.paid_cents)} · owed {formatMoneyExact(owed(c))}</div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">

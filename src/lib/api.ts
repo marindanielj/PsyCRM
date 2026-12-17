@@ -2280,6 +2280,14 @@ export interface BillingProfile {
   taxIdLast4: string | null
   /** Default fee per CPT code, in cents. */
   fees: Record<string, number>
+  /** The practice's own catalogue of other services (a certificate, a letter). */
+  services: ServiceItem[]
+}
+
+export interface ServiceItem {
+  id: string
+  name: string
+  feeCents: number
 }
 
 export interface BillingProfileInput {
@@ -2288,6 +2296,8 @@ export interface BillingProfileInput {
   telehealthPos?: '10' | '02'
   taxId?: string | null
   fees?: Record<string, number>
+  /** The whole catalogue; an entry without an id is new. */
+  services?: { id?: string; name: string; feeCents: number }[]
 }
 
 export interface BillingMeta {
@@ -2319,7 +2329,10 @@ export interface ChargeRow {
   appointment_id: string | null
   session_note_id: string | null
   service_date: string
-  cpt_code: string
+  /** null for a service (see service_name). */
+  cpt_code: string | null
+  /** The name of a service that is not a therapy session; null for a session. */
+  service_name: string | null
   modifiers: string[]
   place_of_service: string
   units: number
@@ -2339,11 +2352,14 @@ export interface ChargeRow {
 export interface ChargeInput {
   contactId: string
   serviceDate: string
-  cptCode: string
-  modifiers: string[]
-  placeOfService: string
+  /** A session has a CPT code; a service (certificate, letter) has a name instead and no code, diagnosis or modifiers. */
+  cptCode?: string
+  serviceName?: string
+  /** Sessions only: a service sends none of these three. */
+  modifiers?: string[]
+  placeOfService?: string
   units: number
-  diagnosisCodes: string[]
+  diagnosisCodes?: string[]
   feeCents: number
   appointmentId?: string | null
   sessionNoteId?: string | null

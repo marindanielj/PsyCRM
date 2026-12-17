@@ -37,6 +37,14 @@ export interface BillingProfile {
   taxIdLast4: string | null
   /** Default fee per CPT code, in cents. */
   fees: Record<string, number>
+  /** The practice's own catalogue of other services (a certificate, a letter): a name and a usual fee. */
+  services: ServiceItem[]
+}
+
+export interface ServiceItem {
+  id: string
+  name: string
+  feeCents: number
 }
 
 export interface BillingProfilePatch {
@@ -46,6 +54,8 @@ export interface BillingProfilePatch {
   /** The new tax id (digits and kind), or null to remove it. */
   taxId?: { digits: string; type: 'ein' | 'ssn' } | null
   fees?: Record<string, number>
+  /** The whole catalogue (a saved one is replaced). An entry without an id is new. */
+  services?: { id?: string; name: string; feeCents: number }[]
 }
 
 interface StoredBilling {
@@ -56,6 +66,7 @@ interface StoredBilling {
   taxIdType?: unknown
   taxIdLast4?: unknown
   fees?: unknown
+  services?: unknown
 }
 
 export function normalizeBilling(raw: unknown): BillingProfile {
@@ -64,6 +75,12 @@ export function normalizeBilling(raw: unknown): BillingProfile {
   const fees: Record<string, number> = {}
   if (typeof r.fees === 'object' && r.fees !== null) {
     for (const [k, v] of Object.entries(r.fees as Record<string, unknown>)) if (Number.isInteger(v) && (v as number) >= 0) fees[k] = v as number
+  }
+  const services: ServiceItem[] = []
+  if (Array.isArray(r.services)) {
+    for (const x of r.services as Record<string, unknown>[]) {
+      if (x && typeof x.id === 'string' && typeof x.name === 'string' && x.name.trim() && Number.isInteger(x.feeCents) && (x.feeCents as number) >= 0) services.push({ id: x.id, name: x.name.trim().slice(0, 80), feeCents: x.feeCents as number })
+    }
   }
   const hasTaxId = typeof r.taxIdSealed === 'string' && r.taxIdSealed.length > 0
   return {
@@ -74,6 +91,7 @@ export function normalizeBilling(raw: unknown): BillingProfile {
     taxIdType: hasTaxId && (r.taxIdType === 'ein' || r.taxIdType === 'ssn') ? r.taxIdType : null,
     taxIdLast4: hasTaxId && typeof r.taxIdLast4 === 'string' && /^\d{4}$/.test(r.taxIdLast4) ? r.taxIdLast4 : null,
     fees,
+    services,
   }
 }
 
@@ -136,6 +154,14 @@ export class BillingProfileRepo {
         next.fees = patch.fees
         changed.push('fees')
       }
+      if (patch.services !== undefined) {
+        const before = normalizeBilling(billing).services
+        const nextServices: ServiceItem[] = patch.services.map((x) => ({ id: x.id && before.some((b) => b.id === x.id) ? x.id : nanoid(), name: x.name.trim(), feeCents: x.feeCents }))
+        if (JSON.stringify(nextServices) !== JSON.stringify(before)) {
+          next.services = nextServices
+          changed.push('services')
+        }
+      }
       if (changed.length > 0) {
         await tx.query(`UPDATE locations SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{billing}', $2::jsonb, true) WHERE id = $1`, [this.locationId, JSON.stringify(next)])
         // The tax id's value is never written to the log, only that it changed.
@@ -155,7 +181,10 @@ export interface Charge {
   appointment_id: string | null
   session_note_id: string | null
   service_date: string
-  cpt_code: string
+  /** null for a service (see service_name). */
+  cpt_code: string | null
+  /** The name of a service that is not a therapy session; null for a session. */
+  service_name: string | null
   modifiers: string[]
   place_of_service: string
   units: number
@@ -175,14 +204,16 @@ export interface Charge {
 
 export type ChargeWithClient = Charge & { contact_name: string | null; superbill_number: string | null; invoice_number: string | null }
 
-const CHARGE_COLS = `ch.id, ch.location_id, ch.contact_id, ch.appointment_id, ch.session_note_id, ch.service_date::text AS service_date, ch.cpt_code,
+const CHARGE_COLS = `ch.id, ch.location_id, ch.contact_id, ch.appointment_id, ch.session_note_id, ch.service_date::text AS service_date, ch.cpt_code, ch.service_name,
   ch.modifiers, ch.place_of_service, ch.units, ch.diagnosis_codes, ch.fee_cents, ch.paid_cents, ch.paid_at, ch.payment_method, ch.superbill_id, ch.invoice_id,
   ch.created_by, ch.created_at, ch.updated_at, ch.voided_at, ch.void_reason`
 
 export interface ChargeInput {
   contactId: string
   serviceDate: string
-  cptCode: string
+  /** Exactly one of cptCode (a session) and serviceName (another service). */
+  cptCode: string | null
+  serviceName?: string | null
   modifiers: string[]
   placeOfService: string
   units: number
@@ -192,9 +223,9 @@ export interface ChargeInput {
   sessionNoteId?: string | null
 }
 
-export type ChargePatch = Partial<Pick<ChargeInput, 'serviceDate' | 'cptCode' | 'modifiers' | 'placeOfService' | 'units' | 'diagnosisCodes' | 'feeCents'>>
+export type ChargePatch = Partial<Pick<ChargeInput, 'serviceDate' | 'cptCode' | 'serviceName' | 'modifiers' | 'placeOfService' | 'units' | 'diagnosisCodes' | 'feeCents'>>
 
-export type ChargeError = 'not_found' | 'voided' | 'issued' | 'on_invoice' | 'has_payments' | 'overpaid' | 'unknown_contact' | 'unknown_note' | 'unknown_appointment' | 'note_already_charged' | 'charge_has_note' | 'nothing_to_change'
+export type ChargeError = 'not_found' | 'voided' | 'issued' | 'on_invoice' | 'has_payments' | 'overpaid' | 'unknown_contact' | 'unknown_note' | 'unknown_appointment' | 'note_already_charged' | 'charge_has_note' | 'wrong_kind' | 'nothing_to_change'
 export type ChargeResult = { ok: true; charge: Charge } | { ok: false; error: ChargeError }
 
 /** What the therapist is offered for a signed note that has no charge yet: everything pre-filled, nothing fixed. */
@@ -358,12 +389,12 @@ export class ChargesRepo {
         }
         const id = nanoid()
         const rows = await tx.query<Charge>(
-          `INSERT INTO charges (id, location_id, contact_id, appointment_id, session_note_id, service_date, cpt_code, modifiers, place_of_service, units, diagnosis_codes, fee_cents, created_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+          `INSERT INTO charges (id, location_id, contact_id, appointment_id, session_note_id, service_date, cpt_code, service_name, modifiers, place_of_service, units, diagnosis_codes, fee_cents, created_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
            RETURNING ${CHARGE_COLS.replace(/ch\./g, '')}`,
-          [id, this.locationId, input.contactId, input.appointmentId ?? null, input.sessionNoteId ?? null, input.serviceDate, input.cptCode, input.modifiers, input.placeOfService, input.units, input.diagnosisCodes, input.feeCents, operatorId],
+          [id, this.locationId, input.contactId, input.appointmentId ?? null, input.sessionNoteId ?? null, input.serviceDate, input.cptCode, input.serviceName ?? null, input.modifiers, input.placeOfService, input.units, input.diagnosisCodes, input.feeCents, operatorId],
         )
-        await audit(tx, this.locationId, { action: 'charge.created', entityType: 'charge', entityId: id, contactId: input.contactId, details: { cpt: input.cptCode, serviceDate: input.serviceDate, fromNote: Boolean(input.sessionNoteId) }, ...ctx })
+        await audit(tx, this.locationId, { action: 'charge.created', entityType: 'charge', entityId: id, contactId: input.contactId, details: { ...(input.serviceName ? { service: true } : { cpt: input.cptCode }), serviceDate: input.serviceDate, fromNote: Boolean(input.sessionNoteId) }, ...ctx })
         return { ok: true, charge: rows[0]! }
       })
     } catch (err) {
@@ -406,8 +437,11 @@ export class ChargesRepo {
       // On a live superbill nothing changes (void the superbill first). On a live invoice, what the invoice shows (date,
       // service, units, fee) is frozen, but the diagnosis, modifiers and place of service can still be corrected.
       if (cur.superbill_id) return { ok: false, error: 'issued' }
+      // A service has a name and no code, diagnosis, modifiers or place; a session is the other way round.
+      const isService = cur.service_name !== null
+      if (isService ? [patch.cptCode, patch.modifiers, patch.placeOfService, patch.diagnosisCodes].some((v) => v !== undefined) : patch.serviceName !== undefined) return { ok: false, error: 'wrong_kind' }
       const cols: Record<keyof ChargePatch, string> = {
-        serviceDate: 'service_date', cptCode: 'cpt_code', modifiers: 'modifiers', placeOfService: 'place_of_service',
+        serviceDate: 'service_date', cptCode: 'cpt_code', serviceName: 'service_name', modifiers: 'modifiers', placeOfService: 'place_of_service',
         units: 'units', diagnosisCodes: 'diagnosis_codes', feeCents: 'fee_cents',
       }
       const sets: string[] = []
@@ -423,7 +457,7 @@ export class ChargesRepo {
         changed.push(col)
       }
       if (sets.length === 0) return { ok: false, error: 'nothing_to_change' }
-      if (cur.invoice_id && changed.some((c) => ['service_date', 'cpt_code', 'units', 'fee_cents'].includes(c))) return { ok: false, error: 'on_invoice' }
+      if (cur.invoice_id && changed.some((c) => ['service_date', 'cpt_code', 'service_name', 'units', 'fee_cents'].includes(c))) return { ok: false, error: 'on_invoice' }
       if (patch.feeCents !== undefined && patch.feeCents < cur.paid_cents) return { ok: false, error: 'overpaid' }
       const rows = await tx.query<Charge>(`UPDATE charges SET ${sets.join(', ')} WHERE location_id = $1 AND id = $2 RETURNING ${CHARGE_COLS.replace(/ch\./g, '')}`, params)
       await audit(tx, this.locationId, { action: 'charge.updated', entityType: 'charge', entityId: id, contactId: cur.contact_id, details: { fields: changed }, ...ctx })
@@ -583,6 +617,7 @@ export class SuperbillsRepo {
       // The tax id is optional: a superbill without one is issued with that line left off.
       if (!contact.dob) missing.push({ code: 'client_date_of_birth' })
       for (const c of charges) {
+        if (c.service_name) { missing.push({ code: 'charge_not_session', chargeId: c.id }); continue } // a service is never on a superbill
         if (c.diagnosis_codes.length === 0) missing.push({ code: 'charge_no_diagnosis', chargeId: c.id })
         if (c.fee_cents <= 0) missing.push({ code: 'charge_zero_fee', chargeId: c.id })
       }
@@ -599,7 +634,7 @@ export class SuperbillsRepo {
       const lines: SuperbillLine[] = charges.map((c) => ({
         chargeId: c.id,
         date: c.service_date,
-        cpt: c.cpt_code,
+        cpt: c.cpt_code!,
         label: COMMON_CPT.find((x) => x.code === c.cpt_code)?.label ?? null,
         modifiers: c.modifiers,
         placeOfService: c.place_of_service,

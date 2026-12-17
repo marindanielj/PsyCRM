@@ -136,7 +136,7 @@ export function BillingPage() {
             <h1 className="flex items-center gap-2 text-lg font-semibold text-slate-900"><Receipt className="h-5 w-5 text-slate-400" aria-hidden /> Billing</h1>
             <p className="mt-0.5 text-sm text-slate-600">Write down what was charged and paid. From a charge you can make an invoice, record a payment and its receipt, and make a superbill for the client’s insurance. Nothing here charges a card.</p>
           </div>
-          <Button onClick={() => setDialog({ kind: 'charge', draft: { contactId: clientFilter, serviceDate: today, cptCode: '', modifiers: [], placeOfService: '11', units: 1, diagnosisCodes: [], feeCents: null } })}>
+          <Button onClick={() => setDialog({ kind: 'charge', draft: { contactId: clientFilter, serviceDate: today, cptCode: '', serviceName: '', modifiers: [], placeOfService: '11', units: 1, diagnosisCodes: [], feeCents: null } })}>
             <Plus className="h-4 w-4" /> Add charge
           </Button>
         </div>
@@ -259,7 +259,7 @@ export function BillingPage() {
                         <td className="px-3 py-2">{!c.voided_at && <input type="checkbox" aria-label={`Select ${c.contact_name ?? 'client'} ${c.service_date}`} checked={selected.has(c.id)} onChange={() => toggle(c.id)} />}</td>
                         <td className="whitespace-nowrap px-3 py-2">{formatServiceDate(c.service_date)}</td>
                         <td className="px-3 py-2">{c.contact_name ?? '—'}</td>
-                        <td className="whitespace-nowrap px-3 py-2"><span className="font-mono">{c.cpt_code}</span>{c.modifiers.length ? <span className="text-slate-500">-{c.modifiers.join('-')}</span> : null}<span className="text-slate-400"> · POS {c.place_of_service}</span></td>
+                        <td className="whitespace-nowrap px-3 py-2"><span className={c.cpt_code ? 'font-mono' : undefined}>{c.cpt_code ?? c.service_name}</span>{c.modifiers.length ? <span className="text-slate-500">-{c.modifiers.join('-')}</span> : null}<span className="text-slate-400"> · POS {c.place_of_service}</span></td>
                         <td className="px-3 py-2 text-slate-600">{c.diagnosis_codes.length ? c.diagnosis_codes.join(', ') : <span className="text-amber-700">none</span>}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{formatMoneyExact(c.fee_cents)}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{c.paid_cents > 0 ? <span title={c.payment_method ? PAYMENT_LABELS[c.payment_method] : undefined}>{formatMoneyExact(c.paid_cents)}</span> : <span className="text-slate-400">—</span>}</td>

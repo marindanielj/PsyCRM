@@ -216,6 +216,29 @@ test('an invoice is issued from charges: numbered, in Spanish, with what is due,
   expect(await s.chargeRow(a)).toMatchObject({ invoice_id: inv.id })
 })
 
+test('a service such as a certificate is invoiced and paid by name, with no code, diagnosis or superbill', async () => {
+  const s = await setup()
+  const made = await s.call(s.A, 'POST', '/charges', { contactId: 'c1', serviceDate: '2026-11-10', serviceName: 'Certificación médica', feeCents: 7500 })
+  expect(made.status).toBe(201)
+  expect(made.body.charge).toMatchObject({ cpt_code: null, service_name: 'Certificación médica', diagnosis_codes: [], modifiers: [], fee_cents: 7500 })
+  const id = made.body.charge.id as string
+  const inv = (await s.call(s.A, 'POST', '/invoices', { contactId: 'c1', chargeIds: [id] })).body.invoice
+  expect(inv.snapshot.lines[0]).toMatchObject({ description: 'Certificación médica', feeCents: 7500, dueCents: 7500 })
+  const rec = (await s.pay([[id, 7500]])).body.receipt
+  expect(rec.snapshot.lines[0].description).toBe('Certificación médica')
+  expect(JSON.stringify(rec.snapshot)).not.toMatch(/Professional|null/)
+  // never on a superbill: it has no code or diagnosis, and the reason is said plainly
+  const other = (await s.call(s.A, 'POST', '/charges', { contactId: 'c1', serviceDate: '2026-11-11', serviceName: 'Carta de baja', feeCents: 5000 })).body.charge.id
+  expect((await s.call(s.A, 'POST', '/superbills', { contactId: 'c1', chargeIds: [other] })).body.missing).toContainEqual({ code: 'charge_not_session', chargeId: other })
+})
+
+test('the invoice of a service keeps the name it had when it was issued', async () => {
+  const s = await setup()
+  const id = (await s.call(s.A, 'POST', '/charges', { contactId: 'c1', serviceDate: '2026-11-10', serviceName: 'Certificación', feeCents: 7500 })).body.charge.id as string
+  await s.call(s.A, 'POST', '/invoices', { contactId: 'c1', chargeIds: [id] })
+  expect((await s.call(s.A, 'PATCH', `/charges/${id}`, { serviceName: 'Certificación médica' })).body.error).toBe('on_invoice')
+})
+
 test('an invoice needs no NPI, tax id or diagnosis: those belong to the superbill only', async () => {
   const s = await setup()
   const id = await s.mk({ diagnosisCodes: [] })
