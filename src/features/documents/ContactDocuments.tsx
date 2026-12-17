@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Button } from '../../components/ui/button'
 import { type DocRequest, type SignedDocSummary, api } from '../../lib/api'
 import { RequestCard } from './RequestCard'
+import { ContactFiles } from './ContactFiles'
 import { SendPacketDialog } from './SendPacketDialog'
 import { SignedDocumentViewer } from './SignedDocumentViewer'
 
@@ -67,6 +68,7 @@ export function ContactDocuments({
           </ul>
         </div>
       )}
+      <ContactFiles locationId={locationId} contactId={contactId} />
       {sending && (
         <SendPacketDialog locationId={locationId} contactId={contactId} contactName={contactName} contactEmail={contactEmail} customFields={customFields}
           onClose={() => setSending(false)} onSent={() => void load()} />

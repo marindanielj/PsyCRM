@@ -2300,6 +2300,18 @@ export interface BillingMeta {
 
 export type PaymentMethod = 'cash' | 'card' | 'check' | 'transfer' | 'ath_movil' | 'other'
 
+/** A file the therapist uploaded to a client's record (no bytes: open it through its download URL). */
+export interface ContactFileRow {
+  id: string
+  contact_id: string
+  name: string
+  category: string | null
+  content_type: string
+  size_bytes: number
+  uploaded_by_name: string | null
+  uploaded_at: string
+}
+
 export interface ChargeRow {
   id: string
   contact_id: string
@@ -2521,6 +2533,25 @@ export const api = {
   auditVerify: (loc: string) => req<AuditVerification>(`/loc/${loc}/audit/verify`),
   /** A same-origin URL the browser can navigate to (it carries the session cookie). */
   auditExportUrl: (loc: string, filters: AuditFilters = {}) => `/api/loc/${loc}/audit/export.csv${qs(filters)}`,
+
+  contactFiles: {
+    list: (loc: string, contactId: string) => req<{ files: ContactFileRow[] }>(`/loc/${loc}/contact-files${qs({ contactId })}`),
+    /** multipart upload: the browser sets the content type (and boundary) itself. */
+    upload: async (loc: string, contactId: string, file: File, category?: string): Promise<ContactFileRow> => {
+      const body = new FormData()
+      body.set('contactId', contactId)
+      body.set('file', file)
+      if (category?.trim()) body.set('category', category.trim())
+      const res = await fetch(`/api/loc/${loc}/contact-files`, { method: 'POST', body, credentials: 'include' })
+      if (res.status === 401) window.dispatchEvent(new Event('ol:unauthorized'))
+      const data = (await res.json().catch(() => ({}))) as { error?: string; file?: ContactFileRow }
+      if (!res.ok || !data.file) throw new ApiError(res.status, data.error ?? `request failed (${res.status})`, data)
+      return data.file
+    },
+    /** A same-origin URL (it carries the session cookie); `inline` opens PDFs and images in the browser. */
+    url: (loc: string, id: string, inline = false) => `/api/loc/${loc}/contact-files/${id}/download${inline ? '?inline=1' : ''}`,
+    remove: (loc: string, id: string, reason: string) => req<{ ok: true }>(`/loc/${loc}/contact-files/${id}/delete`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  },
 
   billing: {
     meta: (loc: string) => req<BillingMeta>(`/loc/${loc}/billing/meta`),

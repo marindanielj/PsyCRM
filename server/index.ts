@@ -29,6 +29,7 @@ import { moduleGate } from './middleware/module-gate'
 import { auditRoute } from './routes/audit'
 import { practiceRoute } from './routes/practice'
 import type { ResolvedEmailSender } from './lib/sending/resolve'
+import { contactFilesRoute } from './routes/contact-files'
 import { documentsRoute } from './routes/documents'
 import { brandLogoRoute, brandingRoute } from './routes/branding'
 import { invitesRoute } from './routes/invites'
@@ -181,6 +182,7 @@ const ROUTE_MODULE: Record<string, Module> = {
   'session-notes': 'session_notes',
   invites: 'contacts',
   documents: 'documents',
+  'contact-files': 'documents',
 }
 
 /**
@@ -424,6 +426,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // Settings -> Branding (name, accent colour, logo). Always available: it is configuration, not a module.
   app.route('/api/loc/:loc/branding', brandingRoute({ db: deps.db }))
   app.route('/api/loc/:loc/invites', invitesRoute({ db: deps.db, resolveEmail: deps.resolveEmail, publicBaseUrl: deps.publicBaseUrl }))
+  app.route('/api/loc/:loc/contact-files', contactFilesRoute({ db: deps.db }))
   app.route('/api/loc/:loc/documents', documentsRoute({ db: deps.db, resolveEmail: deps.resolveEmail, publicBaseUrl: deps.publicBaseUrl }))
   // The audit log (read-only) + its integrity check and CSV export.
   app.route('/api/loc/:loc/audit', auditRoute({ db: deps.db }))

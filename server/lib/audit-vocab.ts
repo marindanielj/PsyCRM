@@ -15,6 +15,9 @@ export const AUDIT_ACTIONS = {
   'auth.password_change_failed': 'Failed password change (wrong current password)',
   // contacts
   'contact.created': 'Client created',
+  'contact_file.uploaded': 'File uploaded to the client record',
+  'contact_file.downloaded': 'Uploaded file opened',
+  'contact_file.deleted': 'Uploaded file removed',
   'contact.updated': 'Client details changed',
   'contact.viewed': 'Client record opened',
   'contact.archived': 'Client archived',
@@ -142,7 +145,7 @@ export const AUDIT_CATEGORIES = [
   { key: 'auth', label: 'Sign-ins', prefixes: ['auth.'] },
   { key: 'contacts', label: 'Clients', prefixes: ['contact.', 'invite.', 'inquiry.'] },
   { key: 'notes', label: 'Session notes', prefixes: ['note.', 'risk.'] },
-  { key: 'documents', label: 'Documents', prefixes: ['template.', 'packet.', 'document.', 'signer.'] },
+  { key: 'documents', label: 'Documents', prefixes: ['template.', 'packet.', 'document.', 'signer.', 'contact_file.'] },
   { key: 'pipeline', label: 'Pipeline', prefixes: ['pipeline.', 'opportunity.'] },
   { key: 'appointments', label: 'Appointments', prefixes: ['appointment.'] },
   { key: 'workflows', label: 'Automations', prefixes: ['workflow.'] },

@@ -2119,3 +2119,24 @@ CREATE INDEX IF NOT EXISTS video_meeting_events_by_meeting ON video_meeting_even
 ALTER TABLE video_meetings ADD COLUMN IF NOT EXISTS client_location text;
 ALTER TABLE video_meetings ADD COLUMN IF NOT EXISTS client_in_pr boolean;
 ALTER TABLE video_meetings ADD COLUMN IF NOT EXISTS client_private boolean;
+
+-- Files the therapist uploads to a client's record (a letter, a report, a scan): documents that did not come from a template.
+-- Bytes stay in the database like the logos (10 MB cap). Never edited; "deleting" one hides it and keeps who, when and why.
+CREATE TABLE IF NOT EXISTS contact_files (
+  id            text PRIMARY KEY,
+  location_id   text NOT NULL REFERENCES locations(id) ON DELETE RESTRICT,
+  contact_id    text NOT NULL REFERENCES contacts(id) ON DELETE RESTRICT,
+  name          text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 150),
+  category      text CHECK (category IS NULL OR char_length(category) <= 60),
+  content_type  text NOT NULL CHECK (content_type IN ('application/pdf','image/jpeg','image/png','application/vnd.openxmlformats-officedocument.wordprocessingml.document')),
+  size_bytes    int NOT NULL CHECK (size_bytes BETWEEN 1 AND 10485760),
+  sha256        text NOT NULL,
+  data          bytea NOT NULL CHECK (octet_length(data) <= 10485760),
+  uploaded_by   text NOT NULL,
+  uploaded_at   timestamptz NOT NULL DEFAULT now(),
+  deleted_at    timestamptz,
+  deleted_by    text,
+  delete_reason text,
+  CONSTRAINT contact_file_delete_complete CHECK ((deleted_at IS NULL) = (delete_reason IS NULL))
+);
+CREATE INDEX IF NOT EXISTS contact_files_by_contact ON contact_files(location_id, contact_id, uploaded_at DESC);
