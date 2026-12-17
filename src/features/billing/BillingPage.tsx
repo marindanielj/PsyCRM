@@ -259,7 +259,12 @@ export function BillingPage() {
                         <td className="px-3 py-2">{!c.voided_at && <input type="checkbox" aria-label={`Select ${c.contact_name ?? 'client'} ${c.service_date}`} checked={selected.has(c.id)} onChange={() => toggle(c.id)} />}</td>
                         <td className="whitespace-nowrap px-3 py-2">{formatServiceDate(c.service_date)}</td>
                         <td className="px-3 py-2">{c.contact_name ?? '—'}</td>
-                        <td className="whitespace-nowrap px-3 py-2"><span className={c.cpt_code ? 'font-mono' : undefined}>{c.cpt_code ?? c.service_name}</span>{c.modifiers.length ? <span className="text-slate-500">-{c.modifiers.join('-')}</span> : null}<span className="text-slate-400"> · POS {c.place_of_service}</span></td>
+                        {c.service_name !== null ? (
+                          // A service's name is free text (up to 80 characters): let it wrap instead of stretching the table. It has no place of service.
+                          <td className="min-w-[8rem] max-w-[14rem] whitespace-normal break-words px-3 py-2">{c.service_name}</td>
+                        ) : (
+                          <td className="whitespace-nowrap px-3 py-2"><span className="font-mono">{c.cpt_code}</span>{c.modifiers.length ? <span className="text-slate-500">-{c.modifiers.join('-')}</span> : null}<span className="text-slate-400"> · POS {c.place_of_service}</span></td>
+                        )}
                         <td className="px-3 py-2 text-slate-600">{c.diagnosis_codes.length ? c.diagnosis_codes.join(', ') : <span className="text-amber-700">none</span>}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{formatMoneyExact(c.fee_cents)}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{c.paid_cents > 0 ? <span title={c.payment_method ? PAYMENT_LABELS[c.payment_method] : undefined}>{formatMoneyExact(c.paid_cents)}</span> : <span className="text-slate-400">—</span>}</td>
