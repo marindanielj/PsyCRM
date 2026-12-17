@@ -1794,6 +1794,16 @@ CREATE INDEX IF NOT EXISTS charges_by_superbill ON charges(superbill_id) WHERE s
 -- A signed note has at most one LIVE charge (a voided one frees the note).
 CREATE UNIQUE INDEX IF NOT EXISTS charges_one_per_note ON charges(session_note_id) WHERE session_note_id IS NOT NULL AND voided_at IS NULL;
 
+-- A signed note the therapist chose not to bill (charged outside the system, no fee, ...): it stops being offered under
+-- "Ready to bill". Kept apart from session_notes, whose signed rows are frozen. Deleting the row restores the offer.
+CREATE TABLE IF NOT EXISTS billing_dismissals (
+  note_id      text PRIMARY KEY REFERENCES session_notes(id) ON DELETE CASCADE,
+  location_id  text NOT NULL REFERENCES locations(id) ON DELETE RESTRICT,
+  dismissed_by text NOT NULL,
+  dismissed_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS billing_dismissals_by_location ON billing_dismissals(location_id);
+
 CREATE OR REPLACE FUNCTION charge_guard() RETURNS trigger AS $$
 DECLARE
   old_sb superbills%ROWTYPE;

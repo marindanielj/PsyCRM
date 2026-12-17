@@ -146,10 +146,20 @@ export function billingRoute(deps: {
   // --- charges -------------------------------------------------------------------------------------------------------
 
   // Signed notes without a charge, pre-filled for review.
-  app.get('/suggestions', zValidator('query', z.object({ contactId: z.string().optional() })), async (c) => {
+  app.get('/suggestions', zValidator('query', z.object({ contactId: z.string().optional(), dismissed: z.enum(['1']).optional() })), async (c) => {
     const practice = await new PracticeRepo(deps.db, c.get('locationId')).get()
     const fallback = { session: parseMoneyToCents(practice.fees.session), intake: parseMoneyToCents(practice.fees.intake) }
-    return c.json({ suggestions: await charges(c).suggestions(await profile(c).get(), fallback, c.req.valid('query').contactId) })
+    return c.json({ suggestions: await charges(c).suggestions(await profile(c).get(), fallback, c.req.valid('query').contactId, c.req.valid('query').dismissed === '1') })
+  })
+
+  // "Don't bill this session": hide a signed note from Ready to bill, and bring it back.
+  app.post('/suggestions/:noteId/dismiss', async (c) => {
+    const r = await charges(c).dismissNote(c.req.param('noteId'), c.get('operatorId'), ctx(c))
+    return r.ok ? c.json({ ok: true }) : c.json({ error: r.error }, 404)
+  })
+  app.delete('/suggestions/:noteId/dismiss', async (c) => {
+    const r = await charges(c).restoreNote(c.req.param('noteId'), ctx(c))
+    return r.ok ? c.json({ ok: true }) : c.json({ error: r.error }, 404)
   })
 
   // One client's outstanding balance, for the header of their record: numbers only.

@@ -269,10 +269,10 @@ export class ChargesRepo {
   }
 
   /**
-   * Signed, undeleted notes that have no live charge (linked to the note, or entered earlier for the same appointment / day), with the charge pre-filled from the session. The fee is the usual fee
+   * Signed, undeleted notes that have no live charge and were not dismissed (`dismissed`: only the dismissed ones) (linked to the note, or entered earlier for the same appointment / day), with the charge pre-filled from the session. The fee is the usual fee
    * for that code from Settings → Billing, else the Practice honorarium (intake or session) when it reads as money.
    */
-  async suggestions(profile: BillingProfile, practiceFeeCents: { session: number | null; intake: number | null } = { session: null, intake: null }, contactId?: string): Promise<ChargeSuggestion[]> {
+  async suggestions(profile: BillingProfile, practiceFeeCents: { session: number | null; intake: number | null } = { session: null, intake: null }, contactId?: string, dismissed = false): Promise<ChargeSuggestion[]> {
     const rows = await this.db.query<{
       note_id: string; contact_id: string; contact_name: string | null; appointment_id: string | null; service_date: string
       session_type: string; modality: string; duration_min: number | null; diagnosis_codes: string[] | null; appt_minutes: number | null
@@ -293,6 +293,7 @@ export class ChargesRepo {
                AND ((n.appointment_id IS NOT NULL AND ch.appointment_id = n.appointment_id)
                     OR (ch.appointment_id IS NULL AND ch.service_date = n.session_date)))
           AND ($2::text IS NULL OR n.contact_id = $2)
+          AND ${dismissed ? '' : 'NOT '}EXISTS (SELECT 1 FROM billing_dismissals d WHERE d.note_id = n.id)
         ORDER BY n.session_date DESC, n.created_at DESC
         LIMIT 200`,
       [this.locationId, contactId ?? null],
@@ -316,6 +317,27 @@ export class ChargesRepo {
         diagnosis_codes: r.diagnosis_codes ?? [],
         fee_cents: !cpt ? null : profile.fees[cpt] !== undefined ? profile.fees[cpt]! : cpt === '90791' ? practiceFeeCents.intake : practiceFeeCents.session,
       }
+    })
+  }
+
+  /** Stop offering a signed note under "Ready to bill" (idempotent), or offer it again. */
+  async dismissNote(noteId: string, operatorId: string, ctx: Ctx): Promise<{ ok: true } | { ok: false; error: 'unknown_note' }> {
+    return this.db.transaction(async (tx) => {
+      const n = (await tx.query<{ contact_id: string }>("SELECT contact_id FROM session_notes WHERE location_id = $1 AND id = $2 AND status = 'signed' AND deleted_at IS NULL", [this.locationId, noteId]))[0]
+      if (!n) return { ok: false as const, error: 'unknown_note' as const }
+      const ins = await tx.query('INSERT INTO billing_dismissals (note_id, location_id, dismissed_by) VALUES ($1,$2,$3) ON CONFLICT (note_id) DO NOTHING RETURNING note_id', [noteId, this.locationId, operatorId])
+      if (ins.length > 0) await audit(tx, this.locationId, { action: 'charge.note_dismissed', entityType: 'session_note', entityId: noteId, contactId: n.contact_id, ...ctx })
+      return { ok: true as const }
+    })
+  }
+
+  async restoreNote(noteId: string, ctx: Ctx): Promise<{ ok: true } | { ok: false; error: 'unknown_note' }> {
+    return this.db.transaction(async (tx) => {
+      const gone = await tx.query<{ contact_id: string }>(
+        'DELETE FROM billing_dismissals d USING session_notes n WHERE d.note_id = $2 AND d.location_id = $1 AND n.id = d.note_id RETURNING n.contact_id', [this.locationId, noteId])
+      if (gone.length === 0) return { ok: false as const, error: 'unknown_note' as const }
+      await audit(tx, this.locationId, { action: 'charge.note_restored', entityType: 'session_note', entityId: noteId, contactId: gone[0]!.contact_id, ...ctx })
+      return { ok: true as const }
     })
   }
 

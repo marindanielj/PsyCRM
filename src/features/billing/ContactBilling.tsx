@@ -128,6 +128,7 @@ export function ContactBilling({ locationId, contactId, contactName, onChanged }
                     <span className="text-slate-600">{formatServiceDate(s.service_date)}</span>
                     <span className="flex gap-2">
                       <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: 'link', suggestion: s })}>Link existing charge</Button>
+                      <Button size="sm" variant="ghost" title="Stop offering this session for billing" onClick={() => void api.billing.dismissSuggestion(locationId, s.note_id).finally(() => void reload())}>Don’t bill</Button>
                       <Button size="sm" variant="outline" onClick={() => void openCharge(draftFromSuggestion(s))}>Review &amp; add</Button>
                     </span>
                   </li>

@@ -188,6 +188,23 @@ test('an earlier charge can be linked to the signed note of its session, once, a
   expect(await s.db.query("SELECT 1 FROM audit_log WHERE action = 'charge.note_linked'")).toHaveLength(1)
 })
 
+test('a session can be set aside from billing and offered again; only signed notes of this practice', async () => {
+  const s = await setup()
+  const ids = async (q = '') => (await s.call(s.A, 'GET', `/suggestions${q}`)).body.suggestions.map((x: any) => x.note_id)
+  expect((await s.call(s.A, 'POST', '/suggestions/n3/dismiss')).status).toBe(404) // a draft
+  expect((await s.call(s.A, 'POST', '/suggestions/nb/dismiss')).status).toBe(404) // another practice's
+  expect((await s.call(s.A, 'POST', '/suggestions/n1/dismiss')).status).toBe(200)
+  expect((await s.call(s.A, 'POST', '/suggestions/n1/dismiss')).status).toBe(200) // idempotent
+  expect(await ids()).not.toContain('n1')
+  expect(await ids('?dismissed=1')).toEqual(['n1'])
+  expect(await s.db.query("SELECT 1 FROM audit_log WHERE action = 'charge.note_dismissed'")).toHaveLength(1)
+  expect((await s.call(s.B, 'DELETE', '/suggestions/n1/dismiss')).status).toBe(404)
+  expect((await s.call(s.A, 'DELETE', '/suggestions/n1/dismiss')).status).toBe(200)
+  expect(await ids()).toContain('n1')
+  expect(await ids('?dismissed=1')).toEqual([])
+  expect((await s.call(s.A, 'DELETE', '/suggestions/n1/dismiss')).status).toBe(404) // nothing to restore
+})
+
 // --- charges ---------------------------------------------------------------------------------------------------
 
 test('a charge is validated: codes have the right shape and are normalised, money is whole cents', async () => {

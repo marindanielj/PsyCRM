@@ -108,6 +108,8 @@ export const AUDIT_ACTIONS = {
   'billing.profile_updated': 'Billing details changed',
   'charge.created': 'Charge added',
   'charge.note_linked': 'Charge linked to a session note',
+  'charge.note_dismissed': 'Session set aside from billing',
+  'charge.note_restored': 'Session offered for billing again',
   'charge.updated': 'Charge edited',
   'payment.recorded': 'Payment recorded',
   'receipt.issued': 'Receipt issued',
