@@ -45,7 +45,7 @@ export function ContactDocuments({
     <section aria-label="Documents">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-slate-900">Documents</h3>
-        <Button size="sm" onClick={() => setSending(true)}><Send className="h-4 w-4" /> Send onboarding packet</Button>
+        <Button size="sm" onClick={() => setSending(true)}><Send className="h-4 w-4" /> Send packet</Button>
       </div>
       {failed && <p role="alert" className="text-sm text-rose-700">Could not load documents.</p>}
       {requests === null && !failed ? <p className="text-sm text-slate-500">Loading…</p> : requests?.length === 0 ? (
