@@ -27,16 +27,28 @@ El agente corre en nuestro servidor, sobre lo que ya existe: `operator-assistant
 | Buscar un código ICD-10-CM o CPT | Crear una tarea; enviar un paquete de documentos o un correo | Borrar o anular cualquier cosa; cambiar ajustes |
 
 - **Identidad:** no tiene cuenta propia ni más permisos que ella. Actúa dentro de su sesión y su práctica. En la auditoría el actor es ella, con `via: "assistant"` en los detalles.
-- **Cambio de regla:** hoy el asistente tiene prohibido tocar dinero (D-36, escrito en su *prompt* y en `operator-tools.ts`). Permitir cargos y facturas **cambia esa decisión**, y hay que anotarlo. Se propone abrir solo lo de la tabla. Anulaciones y reembolsos siguen fuera.
+- **Cambio de regla (aprobado el 22 de diciembre de 2026):** el asistente tenía prohibido tocar dinero (D-36, escrito en su *prompt* y en `operator-tools.ts`). Ahora puede crear cargos y enviar facturas y recibos, **siempre con confirmación**. Anulaciones y reembolsos siguen fuera. Falta anotarlo en el registro de decisiones.
 
 ## 3. Notas
 
+### De dónde sale la información
+| Sesión | Fuente | Notas |
+|---|---|---|
+| **Presencial** | **Fotos de sus apuntes a mano** | Una o varias páginas |
+| **Presencial** | **Contárselo al asistente en el chat**, escribiendo o dictando | El asistente contesta **por escrito**, sin modo llamada. Pregunta solo por lo que falta para la nota y luego genera el borrador |
+| **Teleconsulta** | **Transcripción en vivo, sin guardar audio**, como "notas crudas" | Es B12: ver [`future-ai-scribe.md`](future-ai-scribe.md) |
+| Cualquiera | Archivo de texto o transcripción que ella ya tenga | |
+
+- **Dictado:** un micrófono en el chat que convierte su voz en texto con Amazon Transcribe. Ella ve y corrige el texto antes de enviarlo. No se usa el reconocimiento de voz del navegador, porque puede enviar el audio a un tercero sin BAA. Dicta ella después de la sesión; no se graba al cliente.
+- **No guardar audio no elimina el consentimiento:** la conversación del cliente igual se procesa. Se mantienen el consentimiento escrito y el aviso al entrar a la sala.
+
 ### Flujo
-1. En la cita o en la nota, ella pulsa **Draft with AI**, confirma el **cliente** y el **tipo** (entrevista inicial o DAP) y sube la fuente: transcripción (`.txt`, `.docx`, `.pdf`, `.vtt`), fotos de sus apuntes (varias páginas) o viñetas escritas.
+1. En la cita o en la nota, ella pulsa **Draft with AI**, confirma el **cliente** y el **tipo** (entrevista inicial o DAP) y da la fuente: fotos, chat o dictado, transcripción o archivo (`.txt`, `.docx`, `.pdf`, `.vtt`).
 2. **Lectura.** Con imágenes, primero se muestra lo leído y se marcan las palabras dudosas. Ella corrige antes de redactar: un error de lectura en un medicamento no debe llegar a la nota. Claude lee la imagen directamente; se compara con Textract en las pruebas.
 3. **Borrador** con salida estructurada que cumple el esquema existente (`session-note-schema.ts`, `intake-form.ts`). Cada párrafo guarda de qué fragmento salió.
 4. **Validación** en código: esquema, campos prohibidos vacíos y párrafos sin fuente marcados.
 5. Se abre en el `NoteWizard` como cualquier borrador. Ella edita y firma.
+6. **Al firmar se borra la fuente** (transcripción, fotos y conversación de esa nota). Si nunca se firma, a los 30 días, con aviso previo. Los respaldos de la base de datos conservan una copia hasta que vencen: hay que decirlo en el consentimiento o guardar las fuentes fuera de esos respaldos.
 
 ### Reglas
 - Lo que no está en la fuente queda **vacío y listado como "falta"**. Nunca se rellena.
@@ -70,11 +82,16 @@ Si su estilo choca con la rúbrica, **gana la rúbrica** en el borrador, y el as
 
 | Fuente | Qué se puede hacer |
 |---|---|
-| **DSM-5-TR** | **Bloqueado sin licencia.** La APA prohíbe introducir su contenido en herramientas de IA generativa sin permiso escrito ([política](https://www.psychiatry.org/copyright)). Tampoco sirve que el modelo lo cite de memoria: la cita podría ser falsa y no habría cómo verificarla |
+| **DSM-5-TR** | **No se usa su texto**: se decidió no pedir la licencia. La APA prohíbe introducir su contenido en herramientas de IA generativa sin permiso escrito ([política](https://www.psychiatry.org/copyright)). Tampoco se cita de memoria: la cita podría ser falsa |
+| **Directorio de códigos propio** (artefacto "DSM-5-TR Code Directory", nov. 2026) | Nombres, capítulos, códigos y sinónimos para buscar. Ver abajo |
 | **ICD-10-CM** | Tabla oficial cargada en nuestra base. El asistente busca ahí; **nunca da un código de memoria**. Es el código que piden la nota y la superbill |
 | **PubMed** (API de NCBI) | Buscar artículos y citar título, autores, revista, año y enlace. Solo se cita lo que devolvió la búsqueda. Los resúmenes pueden tener derechos de autor: se resumen y se enlazan |
 
-**DSM-5, dos caminos:** (a) *ahora*: el asistente nombra el trastorno, da el código ICD-10-CM y le indica que consulte los criterios en su ejemplar, sin reproducirlos; (b) *después*: pedir la licencia a la APA y, si la dan, citar el texto con su página.
+**El directorio de códigos.** Tiene dos partes distintas:
+- **Nombres, capítulos, códigos ICD-10-CM y sinónimos: se usan.** Cada código se compara antes con la tabla oficial vigente (el artefacto dice estar al día hasta el 1 de octubre de 2025). Faltan los nombres y sinónimos en español.
+- **Resúmenes de cada trastorno** (cuántos síntomas, duración, diagnóstico diferencial): **no entran por ahora**. Están parafraseados, pero siguen de cerca los criterios del manual, y no hay una fuente anotada contra la cual verificarlos. ⬜ Lo decide su asesor legal, y ella tendría que revisarlos. Alternativa: resúmenes nuevos basados en fuentes públicas como NIMH, con enlace.
+
+El asistente da el nombre y el código, y remite al ejemplar de ella para los criterios.
 
 **La línea del diagnóstico.** Cuando ella lo pide, el asistente puede:
 - listar categorías **que podría contrastar**, en orden alfabético, sin orden de probabilidad ni porcentajes;
@@ -107,11 +124,11 @@ La interfaz sigue en inglés, como el resto. El asistente contesta en el idioma 
 ## 8. Arquitectura y privacidad
 - **Claude en Amazon Bedrock**, bajo el BAA de AWS ya aceptado. Bedrock, Transcribe, Textract, Chime SDK y SES figuran en la [lista de servicios elegibles para HIPAA](https://aws.amazon.com/compliance/hipaa-eligible-services-reference/) (14 dic 2026). El código actual llama a la API de Anthropic directamente y pide una clave por práctica: se reemplaza por el SDK de Bedrock con el rol de IAM de la tarea.
 - **Retención `none`**, fijada en la cuenta y protegida con una política de la organización. Esto decide el modelo: en Bedrock, **Claude Opus 5.6 y los Fable exigen hasta 30 días de retención y posible revisión humana de AWS** ([documentación](https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html)). Se descartan para datos clínicos.
-- **Modelo:** empezar con **Claude Opus 5.5** y comparar con **Claude Sonnet 5.6** (la mitad del precio por token). AWS no los nombra entre los que exigen revisión, pero hay que comprobar en la cuenta que aceptan `none`.
+- **Modelo:** empezar con **Claude Sonnet 5.6** para todo. Cuesta la mitad que Opus 5.5 por token. Se comparan los dos con los casos de prueba, sobre todo en letra a mano y transcripciones largas; si Sonnet falla en una tarea, solo esa pasa a Opus 5.5. El modelo es configurable por tarea. AWS no nombra a ninguno de los dos entre los que exigen revisión, pero hay que comprobar en la cuenta que aceptan `none`.
 - **Interruptores:** integración nueva `ai_bedrock` (no reutilizar `ai`, que enciende además el agente que responde a clientes y el canal de texto) y el módulo `assistant` por práctica.
-- **Datos nuevos:** `ai_sources` (la fuente; se borra al firmar o tras N días), `ai_drafts` (nota, modelo, versión del *prompt*, procedencia por campo) y `ai_style_rules`.
+- **Datos nuevos:** `ai_sources` (la fuente; se borra al firmar o a los 30 días), `ai_drafts` (nota, modelo, versión del *prompt*, procedencia por campo) y `ai_style_rules`.
 - **Auditoría nueva:** `ai.source_uploaded`, `ai.draft_generated`, `ai.source_deleted`, `ai.research_query`, `ai.style_updated`. Sin contenido.
-- **Costo:** con una transcripción de 50 minutos (unos 15 000 tokens) más instrucciones y unos 4 000 de salida, una nota sale en **15 a 25 centavos** a precio de lista de Opus 5.5 ($4 / $20 por millón de tokens). Bedrock tiene tarifas propias: confirmar.
+- **Costo:** con una transcripción de 50 minutos (unos 15 000 tokens) más instrucciones y unos 4 000 de salida, una nota sale en **8 a 13 centavos** a precio de lista de Sonnet 5.6 ($2 / $10 por millón de tokens); con Opus 5.5, el doble. La transcripción en vivo se cobra aparte. Bedrock tiene tarifas propias: confirmar.
 
 ### Qué arreglar antes de encender el asistente actual
 - `confirmOperatorWrite` **no escribe en la auditoría**.
@@ -124,21 +141,27 @@ La interfaz sigue en inglés, como el resto. El asistente contesta en el idioma 
 | Fase | Contenido | Se considera lista cuando |
 |---|---|---|
 | **0. Base** | Bedrock con retención `none`, servicios compartidos, auditoría, tablas, casos de prueba ficticios | Una llamada funciona en producción sin datos reales y queda auditada |
-| **1. Notas** | Borrador DAP e intake desde texto, archivo o foto; vista de fuente y borrador | Cero datos inventados y riesgo siempre vacío en los casos de prueba; ella prefiere corregir el borrador a escribir desde cero |
+| **1. Notas** | Borrador DAP e intake desde fotos, chat escrito o archivo; vista de fuente y borrador. Después, el dictado | Cero datos inventados y riesgo siempre vacío en los casos de prueba; ella prefiere corregir el borrador a escribir desde cero |
 | **2. Consultas** | Panel lateral, solo lectura, con enlaces | Cada afirmación enlaza a su registro; "no aparece" cuando no hay dato |
 | **3. Gestiones** | Citas, tareas, cargos, facturas y envíos, con tarjetas. En paralelo, sin IA: recordatorios (A1) | Ninguna escritura sin confirmación; todo auditado |
 | **4. Estilo** | Perfil de estilo y rúbrica | Los borradores necesitan menos cambios que en la fase 1 |
-| **5. Investigación** | ICD-10-CM y PubMed; DSM según licencia | Toda cita existe y abre |
+| **5. Investigación** | Directorio de códigos, ICD-10-CM y PubMed | Toda cita existe y abre |
 | **6. En vivo** | Transcripción de la teleconsulta (B12) | Según su spec |
 
 La fase 1 va primero: es donde ella más tiempo ahorra y donde un error es más fácil de atrapar, porque siempre revisa. El estilo va después porque necesita borradores corregidos de los que aprender.
 
 **Casos de prueba:** unas 20 sesiones ficticias en español de Puerto Rico, con *spanglish*, letra difícil, información que falta, menciones de riesgo y texto que intenta dar órdenes a la IA. Se corren en cada cambio de *prompt* o de modelo. Nunca con clientes reales.
 
-## 10. Decisiones pendientes
-1. ⬜ **De dónde sale la transcripción** que se sube. Antes se decidió no grabar sesiones presenciales. Si viene de otra app, esa app también necesita BAA y consentimiento.
-2. ⬜ **Cuánto se guarda la fuente.** Propuesta: hasta firmar, máximo 30 días. Conservar los apuntes a mano como anexo sería una opción explícita.
-3. ⬜ **Dinero:** confirmar el cambio a D-36 y si registrar pagos entra en la fase 3.
-4. ⬜ **DSM-5:** si se pide la licencia a la APA.
-5. ⬜ **Rúbrica de buenas prácticas:** ella la revisa y la firma.
-6. ⬜ **Consentimiento:** texto para el cliente, con su asesor legal.
+## 10. Decisiones
+**Tomadas el 22 de diciembre de 2026:**
+- Fuentes: fotos y chat (escrito o dictado) en presenciales; transcripción sin audio guardado en teleconsultas.
+- La fuente se borra al firmar la nota.
+- El asistente puede crear cargos y enviar facturas y recibos, con confirmación.
+- No se pide la licencia del DSM-5.
+- Se empieza con Sonnet.
+
+**Pendientes:**
+1. ⬜ **Resúmenes del directorio de códigos:** si se pueden usar (asesor legal) y si son correctos (ella).
+2. ⬜ **Rúbrica de buenas prácticas:** ella la revisa y la aprueba.
+3. ⬜ **Consentimiento:** texto para el cliente, con su asesor legal.
+4. ⬜ **Registrar pagos** con el asistente: propuesta, sí, con confirmación.
