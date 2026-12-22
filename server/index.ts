@@ -14,6 +14,7 @@ import {
   enqueueAgentReply,
   enqueueWorkflowEvent,
   registerAgentReplyWorker,
+  registerAiSourceExpiryWorker,
   registerCalendarSyncWorker,
   registerWorkflowDispatchWorker,
   startBoss,
@@ -349,7 +350,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // text the operator confirms. The confirm tap is the only send path; deps.sendText
   // is the gateway rail it goes through. 501 when no Claude client is configured.
   if (on.has('ai')) {
-    app.route('/api/loc/:loc/assistant', assistantRoute({ db: deps.db, claude: deps.claude, sendText: deps.sendText }))
+    app.route('/api/loc/:loc/assistant', assistantRoute({ db: deps.db, claude: deps.claude, sendText: deps.sendText, dispatch: deps.dispatch, externalBusy: on.has('calendar_sync') }))
   }
   app.route('/api/loc/:loc/opportunities', opportunitiesRoute({ db: deps.db, dispatch: deps.dispatch }))
   // Pipeline + stage *structure* management (the Settings -> Pipelines area). The
@@ -543,6 +544,7 @@ async function bootstrap() {
     await registerAgentReplyWorker(boss, { db, claude, dispatch })
   }
   await registerWorkflowDispatchWorker(boss, { db, dispatch, publicBaseUrl: config.PUBLIC_BASE_URL })
+  await registerAiSourceExpiryWorker(boss, { db })
   // Reads the therapist's personal calendars for busy time every few minutes (only when calendar sync is on).
   if (has('calendar_sync')) await registerCalendarSyncWorker(boss, { db, secret: config.SESSION_SECRET })
 

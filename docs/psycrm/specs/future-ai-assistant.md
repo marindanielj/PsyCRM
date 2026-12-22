@@ -1,6 +1,6 @@
 # Futuro (A8 + B12): asistente de IA de la práctica
 
-**Estado:** propuesta del 22 de diciembre de 2026, **no construida**. Las decisiones marcadas ⬜ están pendientes. Complementa [`future-ai-scribe.md`](future-ai-scribe.md) (transcripción en vivo de la teleconsulta) y el "traductor" de la hoja a mano de [`future-intake-notes.md`](future-intake-notes.md).
+**Estado:** plan aprobado el 22 de diciembre de 2026. **Fase 0 (base): código construido, falta probarla en AWS** (ver [`RESULTADOS_IA_BASE.md`](../RESULTADOS_IA_BASE.md)). Las demás fases no están construidas. Las decisiones marcadas ⬜ están pendientes. Complementa [`future-ai-scribe.md`](future-ai-scribe.md) (transcripción en vivo de la teleconsulta) y el "traductor" de la hoja a mano de [`future-intake-notes.md`](future-intake-notes.md).
 
 ## 1. Enfoque: un asistente, tres capacidades
 
@@ -131,6 +131,7 @@ La interfaz sigue en inglés, como el resto. El asistente contesta en el idioma 
 - **Costo:** con una transcripción de 50 minutos (unos 15 000 tokens) más instrucciones y unos 4 000 de salida, una nota sale en **8 a 13 centavos** a precio de lista de Sonnet 5.6 ($2 / $10 por millón de tokens); con Opus 5.5, el doble. La transcripción en vivo se cobra aparte. Bedrock tiene tarifas propias: confirmar.
 
 ### Qué arreglar antes de encender el asistente actual
+**Hecho en la fase 0** (22 dic 2026).
 - `confirmOperatorWrite` **no escribe en la auditoría**.
 - Su `book_appointment` crea la cita directamente: no dispara la automatización `appointment_booked` ni da los avisos de la ruta normal (conflictos, consentimiento de telepsicología).
 - Solución: extraer servicios compartidos (citas, cargos, facturas) y que la ruta y el asistente llamen al mismo código.

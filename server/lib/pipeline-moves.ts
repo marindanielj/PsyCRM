@@ -34,6 +34,8 @@ export async function moveOpportunityToStage(
     origin: MoveOrigin
     audit: Pick<AuditEntry, 'actor' | 'ip' | 'userAgent'>
     dispatch?: WorkflowDispatch
+    /** Set when the AI assistant prepared the move and the operator confirmed it. */
+    via?: 'assistant'
     /** How many automation hops led here (0 for an operator's drag-and-drop). */
     depth?: number
   },
@@ -69,7 +71,7 @@ export async function moveOpportunityToStage(
       entityType: 'opportunity',
       entityId: moved.id,
       contactId,
-      details: { pipelineId: stage.pipeline_id, fromStageId: existing.stage_id, toStageId: stage.id, toStage: stage.name, origin: input.origin },
+      details: { pipelineId: stage.pipeline_id, fromStageId: existing.stage_id, toStageId: stage.id, toStage: stage.name, origin: input.origin, via: input.via },
       ...input.audit,
     })
     return { ok: true, opportunity: moved, changed: true, dispatchContactId: contactId, moved: { pipelineId: stage.pipeline_id, fromStageId: existing.stage_id, toStageId: stage.id } }

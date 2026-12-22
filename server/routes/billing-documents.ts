@@ -5,13 +5,11 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import { auditContext } from '../lib/audit'
 import { PAYMENT_METHODS } from '../lib/billing-vocab'
-import { sendBillingLinkEmail } from '../lib/document-mail'
-import { newToken, hashToken } from '../lib/document-tokens'
 import { SlidingWindowRateLimiter } from '../lib/rate-limit'
-import { type ResolvedEmailSender, resolveEmailSender } from '../lib/sending/resolve'
-import { displayName } from '../repos/branding-repo'
+import { sendBillingDocument } from '../lib/send-billing-document'
+import type { ResolvedEmailSender } from '../lib/sending/resolve'
 import { BillingInvoicesRepo, type RecordPaymentError, PaymentsRepo } from '../repos/billing-documents-repo'
-import { BillingSharesRepo, SHARE_TTL_DAYS, type ShareKind } from '../repos/billing-shares-repo'
+import type { ShareKind } from '../repos/billing-shares-repo'
 
 const MAX_MONEY_CENTS = 100_000_00
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((s) => !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s), 'invalid date')
@@ -40,6 +38,7 @@ const reason = z.object({ reason: z.string().trim().min(3).max(300) })
 const byContact = z.object({ contactId: z.string().optional() })
 
 const PAYMENT_STATUS: Record<RecordPaymentError, 404 | 409 | 422> = { unknown_contact: 404, charges_unavailable: 409, overpaid: 422, paid_mismatch: 409 }
+const SEND_STATUS = { 'not found': 404, voided: 409, email_not_on_file: 422, rate_limited: 429 } as const
 
 /**
  * Payments, receipts and invoices, mounted inside the billing routes (so under /api/loc/:loc/billing, behind operatorAuth,
@@ -112,29 +111,16 @@ export function billingDocumentsRoute(deps: {
   })
 
   // --- emailing an invoice or a receipt to the client -----------------------------------------------------------------
-  // The email carries a link only; the page behind it asks for a code sent to the same address. A superbill is never sent.
   async function emailDocument(c: Context<AppEnv>, kind: ShareKind, email: string) {
-    const loc = c.get('locationId')
-    const id = c.req.param('id') ?? ''
-    const doc = kind === 'invoice' ? await invoices(c).get(id) : await payments(c).getReceipt(id)
-    if (!doc) return c.json({ error: 'not found' }, 404)
-    if (doc.voided_at) return c.json({ error: 'voided' }, 409)
-    const shares = new BillingSharesRepo(deps.db, loc)
-    const onFile = ((await shares.contactEmails(doc.contact_id)) ?? []).map((e) => e.trim().toLowerCase())
-    if (!onFile.includes(email)) return c.json({ error: 'email_not_on_file' }, 422)
-    if (!sendsPerPractice.check(loc, Date.now()).allowed) return c.json({ error: 'rate_limited' }, 429)
-
-    const token = newToken()
-    const shareId = await shares.create({ kind, documentId: doc.id, contactId: doc.contact_id, email, tokenHash: hashToken(token), createdBy: c.get('operatorId'), number: doc.number }, ctx(c))
-    const sender = await (deps.resolveEmail ?? resolveEmailSender)(deps.db, loc)
-    const base = (deps.publicBaseUrl ?? new URL(c.req.url).origin).replace(/\/$/, '')
-    const name = (await displayName(deps.db, loc)) || 'Su terapeuta'
-    const clientName = doc.snapshot.client.name
-    const r = await sendBillingLinkEmail(sender.ok ? sender.sender : null, sender.ok ? undefined : sender.reason, { practice: name, to: email, name: clientName, kind, link: `${base}/b/${token}`, days: SHARE_TTL_DAYS })
-    if (r.sent) return c.json({ ok: true, emailed: true })
-    // Nobody received this link, so it must not stay alive.
-    await shares.remove(shareId)
-    return c.json({ error: 'email_unavailable', reason: r.reason }, 503)
+    const r = await sendBillingDocument(
+      { db: deps.db, limiter: sendsPerPractice, publicBaseUrl: deps.publicBaseUrl ?? new URL(c.req.url).origin, resolveEmail: deps.resolveEmail },
+      c.get('locationId'),
+      { kind, documentId: c.req.param('id') ?? '', email },
+      { operatorId: c.get('operatorId'), audit: ctx(c) },
+    )
+    if (r.ok) return c.json({ ok: true, emailed: true })
+    if (r.error === 'email_unavailable') return c.json({ error: r.error, reason: r.reason }, 503)
+    return c.json({ error: r.error }, SEND_STATUS[r.error])
   }
 
   app.post('/invoices/:id/send', zValidator('json', sendSchema), (c) => emailDocument(c, 'invoice', c.req.valid('json').email))

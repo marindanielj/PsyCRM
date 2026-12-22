@@ -3,6 +3,7 @@ import { buildOperatorTools, confirmOperatorWrite, type SendTextResult } from '.
 
 // 2026-06-18 16:00Z — a fixed "now" so the appointment range is deterministic.
 const NOW = () => new Date('2026-06-18T16:00:00.000Z')
+const AUDIT = { actor: { type: 'operator' as const, id: 'op1' } }
 
 function makeTools(over: Partial<Parameters<typeof buildOperatorTools>[0]> = {}) {
   const db = new FakeDatabase()
@@ -333,7 +334,7 @@ test('confirmOperatorWrite performs the tag write, location-scoped, and reports 
   db.enqueue([{ id: 'c1', location_id: 'locA', name: 'Jane Doe', tags: [] }]) // re-resolve: contacts.get
   db.enqueue([{ id: 'c1', location_id: 'locA', name: 'Jane Doe', tags: ['vip'] }]) // addTag RETURNING
   const res = await confirmOperatorWrite(
-    { db, locationId: 'locA', now: NOW },
+    { db, locationId: 'locA', now: NOW, audit: AUDIT },
     { verb: 'tag_contact', params: { contactId: 'c1', tag: 'vip' } },
   )
   expect(res).toMatchObject({ ok: true, status: 200 })
@@ -346,7 +347,7 @@ test('confirmOperatorWrite performs the tag write, location-scoped, and reports 
 test('confirmOperatorWrite refuses a verb that is not a known write tool', async () => {
   const db = new FakeDatabase()
   const res = await confirmOperatorWrite(
-    { db, locationId: 'locA', now: NOW },
+    { db, locationId: 'locA', now: NOW, audit: AUDIT },
     { verb: 'delete_everything', params: {} },
   )
   expect(res).toMatchObject({ ok: false, status: 400 })
@@ -358,7 +359,7 @@ test('confirmOperatorWrite re-resolves and refuses when the target vanished', as
   const db = new FakeDatabase()
   db.enqueue([]) // re-resolve contacts.get -> gone
   const res = await confirmOperatorWrite(
-    { db, locationId: 'locA', now: NOW },
+    { db, locationId: 'locA', now: NOW, audit: AUDIT },
     { verb: 'tag_contact', params: { contactId: 'c1', tag: 'vip' } },
   )
   expect(res).toMatchObject({ ok: false, status: 400 })
@@ -372,7 +373,7 @@ test('confirmOperatorWrite creates a task end to end, location-scoped', async ()
   db.enqueue([{ id: 'c1', location_id: 'locA', name: 'Jane Doe', tags: [] }]) // resolve: contacts.get
   db.enqueue([{ id: 'tk1', location_id: 'locA', contact_id: 'c1', title: 'Call Jane', body: null, due_at: null, completed_at: null }]) // create RETURNING
   const res = await confirmOperatorWrite(
-    { db, locationId: 'locA', now: NOW },
+    { db, locationId: 'locA', now: NOW, audit: AUDIT },
     { verb: 'create_task', params: { contactId: 'c1', title: 'Call Jane' } },
   )
   expect(res).toMatchObject({ ok: true, status: 200 })
@@ -456,6 +457,8 @@ test('confirmOperatorWrite books the appointment end to end, location-scoped, wi
   db.enqueue([BOOK_CAL]) // resolve: calendars.list
   db.enqueue([BOOK_CONTACT]) // perform re-resolve: contacts.get
   db.enqueue([BOOK_CAL]) // perform re-resolve: calendars.list
+  db.enqueue([BOOK_CAL]) // bookAppointment: calendars.get
+  db.enqueue([BOOK_CONTACT]) // bookAppointment: contacts.get
   db.enqueue([
     {
       id: 'a1',
@@ -473,7 +476,7 @@ test('confirmOperatorWrite books the appointment end to end, location-scoped, wi
     },
   ]) // appointments.create RETURNING
   const res = await confirmOperatorWrite(
-    { db, locationId: 'locA', now: NOW },
+    { db, locationId: 'locA', now: NOW, audit: AUDIT },
     { verb: 'book_appointment', params: { contactId: 'c1', start: BOOK_START } },
   )
   expect(res).toMatchObject({ ok: true, status: 200 })
@@ -489,9 +492,11 @@ test('confirmOperatorWrite reports a double-booked slot gently instead of crashi
   db.enqueue([BOOK_CAL]) // resolve: calendars.list
   db.enqueue([BOOK_CONTACT]) // perform re-resolve: contacts.get
   db.enqueue([BOOK_CAL]) // perform re-resolve: calendars.list
+  db.enqueue([BOOK_CAL]) // bookAppointment: calendars.get
+  db.enqueue([BOOK_CONTACT]) // bookAppointment: contacts.get
   db.enqueueError({ code: '23505' }) // appointments.create -> unique violation (slot already taken)
   const res = await confirmOperatorWrite(
-    { db, locationId: 'locA', now: NOW },
+    { db, locationId: 'locA', now: NOW, audit: AUDIT },
     { verb: 'book_appointment', params: { contactId: 'c1', start: BOOK_START } },
   )
   // a conflict is a benign outcome, not a 500: ok with a plain-English heads-up
@@ -611,7 +616,7 @@ test('confirmOperatorWrite sends the text to the DERIVED phone with the echoed n
   db.enqueue([TEXT_CONTACT]) // perform: prepareText contacts.get (re-derives the e164)
   const { fn, calls } = fakeSendText({ ok: true, messageId: 'm-123' })
   const res = await confirmOperatorWrite(
-    { db, locationId: 'locA', now: NOW, sendText: fn },
+    { db, locationId: 'locA', now: NOW, sendText: fn, audit: AUDIT },
     // the confirm payload carries a FORGED e164 — it must be ignored, never trusted
     { verb: 'send_text', params: { contactId: 'c1', body: 'Hi Jane', nonce: 'n1', e164: '+19998887777' } },
   )
@@ -637,7 +642,7 @@ test('confirmOperatorWrite carries the contact\'s state through to the rail, so 
   db.enqueue([NC]) // perform read
   const { fn, calls } = fakeSendText({ ok: true, messageId: 'm-nc' })
   const res = await confirmOperatorWrite(
-    { db, locationId: 'locA', now: NOW, sendText: fn },
+    { db, locationId: 'locA', now: NOW, sendText: fn, audit: AUDIT },
     { verb: 'send_text', params: { contactId: 'c1', body: 'Hi Jane', nonce: 'n1' } },
   )
   expect(res).toMatchObject({ ok: true, status: 200 })
@@ -651,7 +656,7 @@ test('confirmOperatorWrite passes an empty state when the contact has none, so t
   db.enqueue([TEXT_CONTACT]) // perform read
   const { fn, calls } = fakeSendText({ ok: true, messageId: 'm-x' })
   await confirmOperatorWrite(
-    { db, locationId: 'locA', now: NOW, sendText: fn },
+    { db, locationId: 'locA', now: NOW, sendText: fn, audit: AUDIT },
     { verb: 'send_text', params: { contactId: 'c1', body: 'Hi', nonce: 'n1' } },
   )
   expect(calls).toHaveLength(1)
@@ -664,7 +669,7 @@ test('confirmOperatorWrite tells the operator to set the state when the gateway 
   db.enqueue([TEXT_CONTACT]) // perform read
   const fn = async (): Promise<SendTextResult> => ({ ok: false, reason: 'unknown_state' })
   const res = await confirmOperatorWrite(
-    { db, locationId: 'locA', now: NOW, sendText: fn },
+    { db, locationId: 'locA', now: NOW, sendText: fn, audit: AUDIT },
     { verb: 'send_text', params: { contactId: 'c1', body: 'Hi', nonce: 'n1' } },
   )
   expect(res).toMatchObject({ ok: true, status: 200 })
@@ -681,7 +686,7 @@ test('confirmOperatorWrite reports a deduped send honestly — it never claims a
   db.enqueue([TEXT_CONTACT])
   const { fn } = fakeSendText({ ok: true, messageId: 'm-1', deduped: true })
   const res = await confirmOperatorWrite(
-    { db, locationId: 'locA', now: NOW, sendText: fn },
+    { db, locationId: 'locA', now: NOW, sendText: fn, audit: AUDIT },
     { verb: 'send_text', params: { contactId: 'c1', body: 'Hi Jane', nonce: 'n1' } },
   )
   expect(res).toMatchObject({ ok: true, status: 200 })
@@ -708,7 +713,7 @@ test('confirmOperatorWrite maps each send failure reason to an honest, no-false-
     db.enqueue([TEXT_CONTACT]) // perform read
     const fn = async (): Promise<SendTextResult> => ({ ok: false, reason })
     const res = await confirmOperatorWrite(
-      { db, locationId: 'locA', now: NOW, sendText: fn },
+      { db, locationId: 'locA', now: NOW, sendText: fn, audit: AUDIT },
       { verb: 'send_text', params: { contactId: 'c1', body: 'Hi', nonce: 'n1' } },
     )
     // a non-delivery is a benign outcome (like a double-booked slot): 200 + honest words
@@ -728,7 +733,7 @@ test('confirmOperatorWrite never silently succeeds when texting is not wired up 
   db.enqueue([TEXT_CONTACT]) // perform read
   // no sendText injected at all
   const res = await confirmOperatorWrite(
-    { db, locationId: 'locA', now: NOW },
+    { db, locationId: 'locA', now: NOW, audit: AUDIT },
     { verb: 'send_text', params: { contactId: 'c1', body: 'Hi Jane', nonce: 'n1' } },
   )
   expect(res).toMatchObject({ ok: true, status: 200 })
@@ -741,7 +746,7 @@ test('confirmOperatorWrite refuses a send_text confirm that lost its nonce, and 
   db.enqueue([TEXT_CONTACT]) // resolve: prepareText reads the contact before the nonce check
   const { fn, calls } = fakeSendText()
   const res = await confirmOperatorWrite(
-    { db, locationId: 'locA', now: NOW, sendText: fn },
+    { db, locationId: 'locA', now: NOW, sendText: fn, audit: AUDIT },
     { verb: 'send_text', params: { contactId: 'c1', body: 'Hi Jane' } }, // nonce missing
   )
   expect(res).toMatchObject({ ok: false, status: 400 })

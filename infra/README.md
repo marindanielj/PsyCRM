@@ -74,9 +74,11 @@ npx cdk deploy -c alertEmails=… \
   -c sesFromAddress=no-reply@<dominio> -c imageTag=<sha de la imagen> -c desiredCount=1
 ```
 
-Contexto opcional: `enableGuardDuty` (false), `githubRepo`, `githubEnvironment`, `sesConfigurationSet`, `enableVideo` (false: ver abajo).
+Contexto opcional: `enableGuardDuty` (false), `githubRepo`, `githubEnvironment`, `sesConfigurationSet`, `enableVideo` y `enableAi` (false: ver abajo), `aiModel`.
 
 **Video integrado (`-c enableVideo=true`)**: da al rol de la tarea solo `chime:CreateMeeting`, `chime:CreateAttendee` y `chime:DeleteMeeting`, y le pasa a la app `CHIME_REGION` (la región del despliegue). Sin esto las sesiones por video no existen para la aplicación. Chime no admite limitar `CreateMeeting` a un recurso, por eso la declaración va con `Resource: *`. **Ojo:** como `imageTag`, hay que repetir `-c enableVideo=true` en cada `cdk deploy`; sin la bandera el permiso se quita. Ver `docs/psycrm/RESULTADOS_VIDEO.md`.
+
+**IA (`-c enableAi=true`)**: añade `ai_bedrock` a `ENABLED_INTEGRATIONS`, le pasa a la app `BEDROCK_REGION` y `BEDROCK_MODEL`, y da al rol de la tarea solo `bedrock:InvokeModel` sobre **un** modelo (`aiModel`, por su perfil de EE. UU.) y `bedrock:GetAccountDataRetention` (leer la retención, nunca cambiarla). También hay que repetir la bandera en cada `cdk deploy`. **Antes** de encenderla: los pasos de `docs/psycrm/RESULTADOS_IA_BASE.md` §3.
 
 **CI/CD**: crea el entorno `production` en GitHub (con aprobación manual) y la variable de repositorio `AWS_DEPLOY_ROLE_ARN` con la salida `DeployRoleArn`. El workflow registra revisiones nuevas de las definiciones de tarea fuera de CDK; por eso, al volver a ejecutar `cdk deploy`, pasa `-c imageTag=<sha en producción>` o volverá a la imagen anterior.
 

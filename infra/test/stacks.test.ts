@@ -193,6 +193,11 @@ describe('public service (with a domain)', () => {
     expect(env).not.toContain('CHIME_REGION')
   })
 
+  it('grants nothing of Bedrock and keeps the AI integration off unless it is switched on', () => {
+    expect(JSON.stringify(t.findResources('AWS::IAM::Policy'))).not.toContain('bedrock:')
+    expect(JSON.stringify(t.findResources('AWS::ECS::TaskDefinition'))).not.toMatch(/BEDROCK_|ai_bedrock/)
+  })
+
   it('alarms on health, errors, database and email reputation', () => {
     const names = Object.values(t.findResources('AWS::CloudWatch::Alarm')).map((a) => (a as { Properties: { AlarmName: string } }).Properties.AlarmName).sort()
     expect(names).toEqual([
@@ -287,5 +292,33 @@ describe('delegated domain (app.dramaritzamartinez.com)', () => {
       expect(env).toMatchObject({ PUBLIC_BASE_URL: 'https://app.dramaritzamartinez.com', SES_FROM_ADDRESS: 'no-reply@app.dramaritzamartinez.com' })
       expect(JSON.stringify(env.SES_CONFIGURATION_SET)).toContain('ConfigSet')
     })
+  })
+})
+
+describe('public service with AI switched on (-c enableAi=true)', () => {
+  const t = build({ ...WITH_DOMAIN, enableAi: 'true' })
+  type Statement = { Action: string | string[]; Resource: unknown; Condition?: unknown }
+  const statements = (Object.values(t.findResources('AWS::IAM::Policy')) as { Properties: { PolicyDocument: { Statement: Statement[] } } }[])
+    .flatMap((p) => p.Properties.PolicyDocument.Statement)
+    .filter((s) => [s.Action].flat().some((a) => a.startsWith('bedrock:')))
+
+  it('lets the task call one model through its US profile and read the retention mode, never change it', () => {
+    expect([...new Set(statements.flatMap((s) => [s.Action].flat()))].sort()).toEqual(['bedrock:GetAccountDataRetention', 'bedrock:InvokeModel'])
+    const invoke = statements.filter((s) => s.Action === 'bedrock:InvokeModel')
+    expect(invoke).toHaveLength(2)
+    for (const s of invoke) expect(JSON.stringify(s.Resource)).toContain('anthropic.claude-sonnet-5-6')
+    const model = invoke.find((s) => JSON.stringify(s.Resource).includes('foundation-model'))
+    expect(JSON.stringify(model?.Resource)).toContain(':bedrock:us-*::')
+    expect(JSON.stringify(model?.Condition)).toContain('bedrock:InferenceProfileArn')
+  })
+
+  it('turns on only the ai_bedrock integration and tells the app the region and the model', () => {
+    const defs = Object.values(t.findResources('AWS::ECS::TaskDefinition')) as { Properties: { Family: string; ContainerDefinitions: { Environment: { Name: string; Value: string }[] }[] } }[]
+    const env = Object.fromEntries((defs.find((d) => d.Properties.Family === 'psycrm-app')?.Properties.ContainerDefinitions[0]?.Environment ?? []).map((e) => [e.Name, e.Value]))
+    expect(env).toMatchObject({ ENABLED_INTEGRATIONS: 'calendar_sync,ai_bedrock', BEDROCK_REGION: 'us-east-1', BEDROCK_MODEL: 'us.anthropic.claude-sonnet-5-6' })
+  })
+
+  it('refuses a model outside the US profile', () => {
+    expect(() => build({ ...WITH_DOMAIN, enableAi: 'true', aiModel: 'global.anthropic.claude-sonnet-5-6' })).toThrow(/US inference profile/)
   })
 })

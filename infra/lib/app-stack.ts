@@ -60,6 +60,23 @@ export class AppStack extends Construct {
       )
     }
 
+    if (settings.enableAi) {
+      if (!settings.aiModel.startsWith('us.anthropic.')) throw new Error('aiModel must be a US inference profile (us.anthropic.…): it keeps clinical text inside US regions')
+      const profile = `arn:${Aws.PARTITION}:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/${settings.aiModel}`
+      // One model, through its US profile. The profile hands the request to the model in whichever US region has room, so the
+      // model itself is allowed in us-*, but only when the call comes through that profile.
+      taskRole.addToPolicy(new iam.PolicyStatement({ actions: ['bedrock:InvokeModel'], resources: [profile] }))
+      taskRole.addToPolicy(
+        new iam.PolicyStatement({
+          actions: ['bedrock:InvokeModel'],
+          resources: [`arn:${Aws.PARTITION}:bedrock:us-*::foundation-model/${settings.aiModel.slice('us.'.length)}*`],
+          conditions: { StringEquals: { 'bedrock:InferenceProfileArn': profile } },
+        }),
+      )
+      // Read only: the app checks that retention is `none` before it sends anything, and can never change it.
+      taskRole.addToPolicy(new iam.PolicyStatement({ actions: ['bedrock:GetAccountDataRetention'], resources: ['*'] }))
+    }
+
     // ---- task: 0.5 vCPU / 1 GB, ARM64, non-root, read-only root filesystem with a scratch /tmp
     const task = new ecs.FargateTaskDefinition(this, 'Task', {
       family: NAMES.appFamily,
@@ -79,13 +96,16 @@ export class AppStack extends Construct {
       environment: {
         NODE_ENV: 'production',
         PORT: String(PORT),
-        ENABLED_INTEGRATIONS: 'calendar_sync', // only calendar_sync (no BAA needed: only time blocks cross, never client data); every other one needs a signed BAA first (docs/psycrm/INTEGRACIONES.md)
+        // calendar_sync needs no BAA (only time blocks cross, never client data); ai_bedrock is under the AWS BAA and opt-in.
+        // Every other one needs a signed BAA first (docs/psycrm/INTEGRACIONES.md).
+        ENABLED_INTEGRATIONS: settings.enableAi ? 'calendar_sync,ai_bedrock' : 'calendar_sync',
         AWS_REGION: settings.region,
         PGBOSS_CREATE_SCHEMA: 'false', // db/roles.sql created the schema; the app's role may not create schemas
         PUBLIC_BASE_URL: publicBaseUrl,
         ...(sesFromAddress ? { SES_FROM_ADDRESS: sesFromAddress, SES_REGION: settings.region } : {}),
         ...(sesConfigurationSet ? { SES_CONFIGURATION_SET: sesConfigurationSet } : {}),
         ...(settings.enableVideo ? { CHIME_REGION: settings.region } : {}),
+        ...(settings.enableAi ? { BEDROCK_REGION: settings.region, BEDROCK_MODEL: settings.aiModel } : {}),
       },
       secrets: {
         DATABASE_URL: ecs.Secret.fromSecretsManager(data.databaseUrl),

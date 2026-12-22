@@ -95,6 +95,9 @@ test('every console call in the server logs a code or a fixed message, never a r
     /console\.(log|error)\('enable-module: (module turned on|already on, nothing changed|unknown module name|no practice with that slug)'\)/,
     /console\.log\(`enable-module: modules now: \$\{r\.modules\.join\(', '\)\}`\)/,
     /console\.error\('enable-module failed:', err instanceof UsageError/,
+    // server/ai-check.ts (an administrator's one-off command): the model id and counts; on failure a fixed sentence, an AiError code or an error CODE
+    /console\.log\(`ai-check ok: \$\{r\.model\}, retention none, \$\{r\.inputTokens\} tokens in, \$\{r\.outputTokens\} out, \$\{r\.output\.facts\.length\} facts read`\)$/,
+    /console\.error\('ai-check failed:', err instanceof AiError \|\| err instanceof UsageError \? err\.message : \(\(err as \{ code\?: string \}\)\.code \?\? 'unknown error'\)\)$/,
   ]
   const offenders = calls.filter((c) => !allowed.some((re) => re.test(c.line)))
   expect(offenders, JSON.stringify(offenders, null, 1)).toEqual([])

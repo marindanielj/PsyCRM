@@ -19,10 +19,14 @@
     "test:watch": "vitest",
     "seed:practice": "tsx db/seed-practice.ts",
     "enable-module": "tsx db/enable-module.ts",
+    "ai:check": "tsx server/ai-check.ts",
     "seed:documents": "tsx db/seed-documents.ts",
     "start": "tsx server/index.ts"
   },
   "dependencies": {
+    "@anthropic-ai/bedrock-sdk": "^1.4.2",
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@aws-sdk/client-bedrock": "^3.1196.0",
     "@aws-sdk/client-chime-sdk-meetings": "^3.1177.0",
     "@aws-sdk/client-sesv2": "^3.1163.0",
     "@electric-sql/pglite": "^0.5.1",

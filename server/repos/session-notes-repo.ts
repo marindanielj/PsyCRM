@@ -5,6 +5,7 @@ import { type AuditEntry, audit } from '../lib/audit'
 import { ELEVATED_LEVELS, type RiskIssue, validateRiskForSign } from '../lib/clinical-vocab'
 import { CLIENT_ANSWER_TARGETS, CLIENT_ANSWER_VALUES, INTAKE_FORM_VERSION, type IntakeForm, intakeChangedFields, intakeFieldNames, intakeMissingForSign, isIntakeForm } from '../lib/intake-form'
 import { NOTE_COLUMNS, type CreateNoteInput, type NoteField, type PatchNoteInput } from '../lib/session-note-schema'
+import { AiSourcesRepo } from './ai-repo'
 import { ContactsRepo } from './contacts-repo'
 import { TimelineRepo } from './timeline-repo'
 
@@ -480,6 +481,9 @@ export class SessionNotesRepo {
         [this.locationId, before.contact_id, id],
       )
 
+      // What an AI draft was written from is not kept once she signs.
+      await new AiSourcesRepo(tx, this.locationId).eraseForNote(id, 'signed', this.auditCtx(actor))
+
       const late = before.lock_locked // the database flags it too; this is for the audit action name
       const [row] = await tx.query<SessionNote & LockCols>(
         `UPDATE session_notes SET status = 'signed', signed_at = now(), signed_by = $3
@@ -556,6 +560,7 @@ export class SessionNotesRepo {
       if (!before) return { ok: false, error: 'not_found' }
       if (before.deleted_at) return { ok: false, error: 'note_deleted' }
       if (before.lock_locked) return this.rejectLocked(tx, before, actor)
+      await new AiSourcesRepo(tx, this.locationId).eraseForNote(id, 'note_deleted', this.auditCtx(actor))
       await tx.query(
         'UPDATE session_notes SET deleted_at = now(), deleted_by = $3, delete_reason = $4 WHERE location_id = $1 AND id = $2',
         [this.locationId, id, actor.operatorId, reason],

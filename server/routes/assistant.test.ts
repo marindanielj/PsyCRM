@@ -118,16 +118,18 @@ test('400 when the client has no anthropic key', async () => {
 test('/confirm performs a prepared write, scoped to the operator tenant, and reports it', async () => {
   const db = new FakeDatabase()
   db.enqueue([{ id: 'c1', location_id: 'locA', name: 'Jane Doe', tags: [] }]) // re-resolve: contacts.get
+  db.enqueue([{ id: 'p1' }]) // the confirmation is claimed
   db.enqueue([{ id: 'c1', location_id: 'locA', name: 'Jane Doe', tags: ['vip'] }]) // addTag RETURNING
   // no claude passed — confirm never calls the model, it only performs the write
   const res = await postJson(harness(db, { resolveSecret: () => 'sk' }), '/confirm', {
+    id: 'p1',
     verb: 'tag_contact',
     params: { contactId: 'c1', tag: 'vip' },
   })
   expect(res.status).toBe(200)
   const body = (await res.json()) as { message: string }
   expect(body.message).toMatch(/tagged|vip/i)
-  const writes = db.calls.filter((q) => /INSERT|UPDATE|DELETE/i.test(q.sql))
+  const writes = db.calls.filter((q) => /INSERT|UPDATE|DELETE/i.test(q.sql) && !/assistant_confirmations/.test(q.sql))
   expect(writes).toHaveLength(1)
   expect(writes[0]?.params[0]).toBe('locA') // the trusted tenant from the context, not the body
 })
@@ -135,6 +137,7 @@ test('/confirm performs a prepared write, scoped to the operator tenant, and rep
 test('/confirm refuses a verb that is not a known write tool, touching nothing', async () => {
   const db = new FakeDatabase()
   const res = await postJson(harness(db, { resolveSecret: () => 'sk' }), '/confirm', {
+    id: 'p1',
     verb: 'delete_everything',
     params: {},
   })
@@ -153,9 +156,11 @@ test('/confirm refuses a verb that is not a known write tool, touching nothing',
 test('/confirm with send_text reaches the injected rail with the DERIVED e164 + echoed nonce, and reports its result', async () => {
   const db = new FakeDatabase()
   db.enqueue([TEXT_CONTACT]) // resolve(confirm) -> prepareText -> contacts.get
+  db.enqueue([{ id: 'p1' }]) // the confirmation is claimed
   db.enqueue([TEXT_CONTACT]) // perform -> prepareText -> contacts.get
   const { fn, calls } = fakeSendText({ ok: true, messageId: 'gw1' })
   const res = await postJson(harness(db, { sendText: fn }), '/confirm', {
+    id: 'p1',
     // a forged e164 in the payload must be ignored — destination comes from the contact
     verb: 'send_text',
     params: { contactId: 'c1', body: 'Hi Jane', nonce: 'n1', e164: '+19998887777' },
@@ -170,8 +175,10 @@ test('/confirm with send_text reaches the injected rail with the DERIVED e164 + 
 test('/confirm with send_text on a server with no rail reports it is not set up, never a false send', async () => {
   const db = new FakeDatabase()
   db.enqueue([TEXT_CONTACT])
+  db.enqueue([{ id: 'p1' }]) // the confirmation is claimed
   db.enqueue([TEXT_CONTACT])
   const res = await postJson(harness(db, {}), '/confirm', {
+    id: 'p1',
     verb: 'send_text',
     params: { contactId: 'c1', body: 'Hi', nonce: 'n1' },
   })

@@ -3015,10 +3015,10 @@ export const api = {
   // operator taps Confirm on a proposal card; we replay its {verb, params}. The
   // tenant is the URL's location, never the body, so a confirm can't cross accounts.
   // Returns the plain-English result line; throws ApiError (e.g. 400) on refusal.
-  assistantConfirm: (loc: string, verb: string, params: Record<string, unknown>) =>
+  assistantConfirm: (loc: string, id: string, verb: string, params: Record<string, unknown>) =>
     req<{ message: string }>(`/loc/${loc}/assistant/confirm`, {
       method: 'POST',
-      body: JSON.stringify({ verb, params }),
+      body: JSON.stringify({ id, verb, params }),
     }),
 
   pipelines: (loc: string) => req<{ pipelines: Pipeline[] }>(`/loc/${loc}/opportunities/pipelines`),
