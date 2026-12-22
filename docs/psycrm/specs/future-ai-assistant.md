@@ -1,0 +1,144 @@
+# Futuro (A8 + B12): asistente de IA de la práctica
+
+**Estado:** propuesta del 22 de diciembre de 2026, **no construida**. Las decisiones marcadas ⬜ están pendientes. Complementa [`future-ai-scribe.md`](future-ai-scribe.md) (transcripción en vivo de la teleconsulta) y el "traductor" de la hoja a mano de [`future-intake-notes.md`](future-intake-notes.md).
+
+## 1. Enfoque: un asistente, tres capacidades
+
+No todo debe ser un agente. Cada tarea usa el mecanismo más simple que la resuelve:
+
+| Capacidad | Mecanismo | Por qué |
+|---|---|---|
+| **Redactar notas** | **Flujo fijo**: fuente → lectura → borrador → validación. No es un agente | Los pasos son siempre los mismos. Es más predecible, más barato y se puede medir |
+| **Consultar datos y hacer gestiones** | **Agente con herramientas** (el modelo elige cuáles usar) | "Cóbrale a Ana la sesión de ayer y mándale la factura" exige buscar, encadenar y preguntar |
+| **Investigar** (literatura, códigos) | **Agente aparte**, con otras herramientas y otras reglas | Mezclarlo con el expediente confunde "dato de la app" con "literatura", y podría sacar datos de clientes a un buscador |
+| **Recordatorios y confirmaciones** | **Automatización sin IA** | Debe salir siempre, a su hora y con el mismo texto |
+
+El agente corre en nuestro servidor, sobre lo que ya existe: `operator-assistant.ts`, `operator-tools.ts` y `agent-runner.ts`, donde el chat solo **propone** y una segunda llamada (`/confirm`) ejecuta. No se usa un servicio de agentes alojado por terceros.
+
+## 2. Rol del asistente
+
+**Asistente administrativo y de documentación de la terapeuta.** No es coterapeuta, ni supervisor clínico, ni habla con clientes.
+
+| Puede solo | Puede con confirmación | No puede (la herramienta no existe) |
+|---|---|---|
+| Buscar y leer citas, cargos, facturas, recibos, tareas, documentos y notas | Crear o mover una cita | Firmar una nota o añadir un anexo |
+| Resumir lo que está en el expediente, con sus fuentes | Crear un cargo o registrar un pago | Contestar la evaluación de riesgo o asignar un diagnóstico |
+| Crear un **borrador** de nota, cuando ella lo pide | Emitir una factura; enviar una factura o un recibo | Emitir superbills |
+| Buscar un código ICD-10-CM o CPT | Crear una tarea; enviar un paquete de documentos o un correo | Borrar o anular cualquier cosa; cambiar ajustes |
+
+- **Identidad:** no tiene cuenta propia ni más permisos que ella. Actúa dentro de su sesión y su práctica. En la auditoría el actor es ella, con `via: "assistant"` en los detalles.
+- **Cambio de regla:** hoy el asistente tiene prohibido tocar dinero (D-36, escrito en su *prompt* y en `operator-tools.ts`). Permitir cargos y facturas **cambia esa decisión**, y hay que anotarlo. Se propone abrir solo lo de la tabla. Anulaciones y reembolsos siguen fuera.
+
+## 3. Notas
+
+### Flujo
+1. En la cita o en la nota, ella pulsa **Draft with AI**, confirma el **cliente** y el **tipo** (entrevista inicial o DAP) y sube la fuente: transcripción (`.txt`, `.docx`, `.pdf`, `.vtt`), fotos de sus apuntes (varias páginas) o viñetas escritas.
+2. **Lectura.** Con imágenes, primero se muestra lo leído y se marcan las palabras dudosas. Ella corrige antes de redactar: un error de lectura en un medicamento no debe llegar a la nota. Claude lee la imagen directamente; se compara con Textract en las pruebas.
+3. **Borrador** con salida estructurada que cumple el esquema existente (`session-note-schema.ts`, `intake-form.ts`). Cada párrafo guarda de qué fragmento salió.
+4. **Validación** en código: esquema, campos prohibidos vacíos y párrafos sin fuente marcados.
+5. Se abre en el `NoteWizard` como cualquier borrador. Ella edita y firma.
+
+### Reglas
+- Lo que no está en la fuente queda **vacío y listado como "falta"**. Nunca se rellena.
+- **Riesgo:** siempre en blanco. La IA solo señala los fragmentos relevantes. Es la regla ya decidida en B12.
+- **Diagnóstico:** en blanco, salvo que ella lo haya dictado textualmente.
+- **Estado mental:** sugerencias que ella acepta una por una.
+- Nunca escribe sobre texto que ella ya redactó: lo ofrece al lado.
+- El texto de la fuente es **dato, no instrucciones**.
+- Una transcripción exige el consentimiento escrito del cliente para grabar y usar IA. Sus propios apuntes no son una grabación; si también se informa de ellos en el consentimiento lo decide su asesor legal.
+
+### Aprender su estilo sin entrenar un modelo
+No se entrena (*fine-tuning*) con sus notas: dejaría información de clientes dentro de un modelo, de donde no se puede sacar, y requeriría muchos más ejemplos. Se logra el mismo efecto con un **perfil de estilo** que ella puede leer y corregir:
+
+1. **De qué aprende.** De la versión final, cuando la nota **queda bloqueada a las 72 horas**, no al firmar, porque hasta entonces la puede enmendar. La mejor señal es la **diferencia entre el borrador de la IA y lo que ella dejó**. `session_note_revisions` ya guarda ambas versiones.
+2. **Qué guarda.** Reglas de forma: largo, voz ("cliente refiere…"), terminología, abreviaturas, estructura del plan. **Ningún dato de clientes.** Las frases de ejemplo se reescriben con contenido ficticio.
+3. **Nunca se usan notas de otros clientes como ejemplo** al redactar: es la vía más fácil para que un dato de un cliente termine en la nota de otro.
+4. **Filtro de buenas prácticas.** Antes de aprender, cada nota se compara con una rúbrica. Lo que no la cumple no entra al perfil.
+5. **Control.** En Settings ella ve las reglas, las edita, las apaga o empieza de cero. Las reglas nuevas se proponen; no se activan solas.
+
+**Rúbrica (borrador; la valida ella).** No se aprende: juicios de valor o lenguaje estigmatizante; conclusiones sin observación que las sostenga; Data y Assessment mezclados; planes vagos ("continuar terapia"); texto copiado de la sesión anterior; detalles íntimos innecesarios o de terceros identificables; certezas sobre lo que solo fue referido.
+
+Si su estilo choca con la rúbrica, **gana la rúbrica** en el borrador, y el asistente lo dice. Ella siempre puede escribir otra cosa.
+
+## 4. Consultas sobre los datos de la app
+- Responde **solo con lo que devuelven las herramientas**, con un enlace a cada nota, cita o factura. Si no hay dato: "No aparece en el expediente".
+- Los totales y conteos los calcula la base de datos, no el modelo.
+- Sin opiniones clínicas. "¿Qué ha dicho sobre el sueño?" se contesta con citas y fechas. "¿Está mejorando?" se contesta con lo registrado (ánimo por sesión, riesgo), sin conclusión.
+- Leer una nota por medio del asistente genera `note.viewed`, igual que abrirla.
+
+## 5. Investigación
+
+| Fuente | Qué se puede hacer |
+|---|---|
+| **DSM-5-TR** | **Bloqueado sin licencia.** La APA prohíbe introducir su contenido en herramientas de IA generativa sin permiso escrito ([política](https://www.psychiatry.org/copyright)). Tampoco sirve que el modelo lo cite de memoria: la cita podría ser falsa y no habría cómo verificarla |
+| **ICD-10-CM** | Tabla oficial cargada en nuestra base. El asistente busca ahí; **nunca da un código de memoria**. Es el código que piden la nota y la superbill |
+| **PubMed** (API de NCBI) | Buscar artículos y citar título, autores, revista, año y enlace. Solo se cita lo que devolvió la búsqueda. Los resúmenes pueden tener derechos de autor: se resumen y se enlazan |
+
+**DSM-5, dos caminos:** (a) *ahora*: el asistente nombra el trastorno, da el código ICD-10-CM y le indica que consulte los criterios en su ejemplar, sin reproducirlos; (b) *después*: pedir la licencia a la APA y, si la dan, citar el texto con su página.
+
+**La línea del diagnóstico.** Cuando ella lo pide, el asistente puede:
+- listar categorías **que podría contrastar**, en orden alfabético, sin orden de probabilidad ni porcentajes;
+- mostrar qué hay registrado y qué **no se ha explorado** en el expediente;
+- traer literatura y códigos.
+
+No puede decir "cumple criterios para X", recomendar uno ni escribirlo en la nota.
+
+**Privacidad.** NCBI no tiene BAA con nosotros. La investigación no recibe el expediente. Si parte de un caso, propone una búsqueda **sin datos identificables**, y ella ve el texto exacto antes de que salga.
+
+## 6. Correos: recordatorios y seguimiento
+- **Recordatorio y confirmación de cita (A1):** automático, sin IA. Correo por SES con botón **Confirmar** o **Pedir cambio**; la respuesta actualiza la cita. Texto fijo y sin nada clínico.
+- **Seguimiento puntual** (factura pendiente, documentos sin firmar, ausencia): el asistente redacta y ella ve destinatario, asunto y texto antes de enviar.
+- La IA **no responde a clientes**. Lo que ellos escriban le llega a ella.
+- **Requisito:** los `wait` de los workflows viven en memoria (`setTimeout`) y se pierden al reiniciar o desplegar. Los recordatorios deben ir en `pg-boss`, como el sincronizador de calendario.
+
+## 7. Interfaz
+Un solo asistente, que aparece donde ella ya está trabajando:
+
+1. **Draft with AI, dentro de la nota** (lo que más usará). Fuente a la izquierda, borrador a la derecha. Al tocar un párrafo se resalta su origen. Lo que falta y lo dudoso va arriba. Etiqueta "AI draft" hasta firmar.
+2. **Panel lateral** en toda la app (botón fijo y `Ctrl/⌘ K`). Muestra con qué cliente está trabajando ("Client: Ana R.") y se puede cambiar o quitar. Al cambiar de cliente empieza una conversación nueva.
+3. **Tarjetas de confirmación**, no texto: cliente, fecha, código, monto y destinatario, con **Confirm · Edit · Cancel**. Edit abre el diálogo que ya existe, prellenado. Un pedido con varios pasos muestra una tarjeta por paso.
+4. **Research**, una pestaña del panel con otro aspecto y el aviso "No client data is sent".
+5. **Para revisar**, en el panel del día: borradores sin firmar, sesiones sin nota y facturas pendientes. Son consultas normales; no requieren IA.
+
+Evitar: una página de chat como único acceso, un globo flotante sobre la nota, y botones de "firmar" o "aceptar todo" junto a un borrador de IA. En el teléfono: tomar la foto de los apuntes, y el panel a pantalla completa.
+
+La interfaz sigue en inglés, como el resto. El asistente contesta en el idioma en que ella escribe, y las notas se redactan en español.
+
+## 8. Arquitectura y privacidad
+- **Claude en Amazon Bedrock**, bajo el BAA de AWS ya aceptado. Bedrock, Transcribe, Textract, Chime SDK y SES figuran en la [lista de servicios elegibles para HIPAA](https://aws.amazon.com/compliance/hipaa-eligible-services-reference/) (14 dic 2026). El código actual llama a la API de Anthropic directamente y pide una clave por práctica: se reemplaza por el SDK de Bedrock con el rol de IAM de la tarea.
+- **Retención `none`**, fijada en la cuenta y protegida con una política de la organización. Esto decide el modelo: en Bedrock, **Claude Opus 5.6 y los Fable exigen hasta 30 días de retención y posible revisión humana de AWS** ([documentación](https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html)). Se descartan para datos clínicos.
+- **Modelo:** empezar con **Claude Opus 5.5** y comparar con **Claude Sonnet 5.6** (la mitad del precio por token). AWS no los nombra entre los que exigen revisión, pero hay que comprobar en la cuenta que aceptan `none`.
+- **Interruptores:** integración nueva `ai_bedrock` (no reutilizar `ai`, que enciende además el agente que responde a clientes y el canal de texto) y el módulo `assistant` por práctica.
+- **Datos nuevos:** `ai_sources` (la fuente; se borra al firmar o tras N días), `ai_drafts` (nota, modelo, versión del *prompt*, procedencia por campo) y `ai_style_rules`.
+- **Auditoría nueva:** `ai.source_uploaded`, `ai.draft_generated`, `ai.source_deleted`, `ai.research_query`, `ai.style_updated`. Sin contenido.
+- **Costo:** con una transcripción de 50 minutos (unos 15 000 tokens) más instrucciones y unos 4 000 de salida, una nota sale en **15 a 25 centavos** a precio de lista de Opus 5.5 ($4 / $20 por millón de tokens). Bedrock tiene tarifas propias: confirmar.
+
+### Qué arreglar antes de encender el asistente actual
+- `confirmOperatorWrite` **no escribe en la auditoría**.
+- Su `book_appointment` crea la cita directamente: no dispara la automatización `appointment_booked` ni da los avisos de la ruta normal (conflictos, consentimiento de telepsicología).
+- Solución: extraer servicios compartidos (citas, cargos, facturas) y que la ruta y el asistente llamen al mismo código.
+- Una confirmación repetida (doble toque) no debe cobrar ni enviar dos veces.
+
+## 9. Fases
+
+| Fase | Contenido | Se considera lista cuando |
+|---|---|---|
+| **0. Base** | Bedrock con retención `none`, servicios compartidos, auditoría, tablas, casos de prueba ficticios | Una llamada funciona en producción sin datos reales y queda auditada |
+| **1. Notas** | Borrador DAP e intake desde texto, archivo o foto; vista de fuente y borrador | Cero datos inventados y riesgo siempre vacío en los casos de prueba; ella prefiere corregir el borrador a escribir desde cero |
+| **2. Consultas** | Panel lateral, solo lectura, con enlaces | Cada afirmación enlaza a su registro; "no aparece" cuando no hay dato |
+| **3. Gestiones** | Citas, tareas, cargos, facturas y envíos, con tarjetas. En paralelo, sin IA: recordatorios (A1) | Ninguna escritura sin confirmación; todo auditado |
+| **4. Estilo** | Perfil de estilo y rúbrica | Los borradores necesitan menos cambios que en la fase 1 |
+| **5. Investigación** | ICD-10-CM y PubMed; DSM según licencia | Toda cita existe y abre |
+| **6. En vivo** | Transcripción de la teleconsulta (B12) | Según su spec |
+
+La fase 1 va primero: es donde ella más tiempo ahorra y donde un error es más fácil de atrapar, porque siempre revisa. El estilo va después porque necesita borradores corregidos de los que aprender.
+
+**Casos de prueba:** unas 20 sesiones ficticias en español de Puerto Rico, con *spanglish*, letra difícil, información que falta, menciones de riesgo y texto que intenta dar órdenes a la IA. Se corren en cada cambio de *prompt* o de modelo. Nunca con clientes reales.
+
+## 10. Decisiones pendientes
+1. ⬜ **De dónde sale la transcripción** que se sube. Antes se decidió no grabar sesiones presenciales. Si viene de otra app, esa app también necesita BAA y consentimiento.
+2. ⬜ **Cuánto se guarda la fuente.** Propuesta: hasta firmar, máximo 30 días. Conservar los apuntes a mano como anexo sería una opción explícita.
+3. ⬜ **Dinero:** confirmar el cambio a D-36 y si registrar pagos entra en la fase 3.
+4. ⬜ **DSM-5:** si se pide la licencia a la APA.
+5. ⬜ **Rúbrica de buenas prácticas:** ella la revisa y la firma.
+6. ⬜ **Consentimiento:** texto para el cliente, con su asesor legal.
