@@ -32,23 +32,30 @@ El agente corre en nuestro servidor, sobre lo que ya existe: `operator-assistant
 ## 3. Notas
 
 ### De dónde sale la información
+**Cambio del 28 de diciembre de 2026:** la foto de apuntes a mano queda **en pausa**. Primero van la transcripción de la teleconsulta y, para las presenciales, contarlo después de la sesión escribiendo o dictando.
+
 | Sesión | Fuente | Notas |
 |---|---|---|
-| **Presencial** | **Fotos de sus apuntes a mano** | Una o varias páginas |
-| **Presencial** | **Contárselo al asistente en el chat**, escribiendo o dictando | El asistente contesta **por escrito**, sin modo llamada. Pregunta solo por lo que falta para la nota y luego genera el borrador |
-| **Teleconsulta** | **Transcripción en vivo, sin guardar audio**, como "notas crudas" | Es B12: ver [`future-ai-scribe.md`](future-ai-scribe.md) |
+| **Presencial** | **Ella lo cuenta después de la sesión**, escribiendo o dictando | No se graba al cliente. El asistente contesta **por escrito**, sin modo llamada. Pregunta solo por lo que falta y genera el borrador |
+| **Teleconsulta** | **Transcripción en vivo, sin guardar audio**, como "notas crudas" | Ver [`future-ai-scribe.md`](future-ai-scribe.md) |
 | Cualquiera | Archivo de texto o transcripción que ella ya tenga | |
+| *En pausa* | *Fotos de apuntes a mano* | |
 
-- **Dictado:** un micrófono en el chat que convierte su voz en texto con Amazon Transcribe. Ella ve y corrige el texto antes de enviarlo. No se usa el reconocimiento de voz del navegador, porque puede enviar el audio a un tercero sin BAA. Dicta ella después de la sesión; no se graba al cliente.
-- **No guardar audio no elimina el consentimiento:** la conversación del cliente igual se procesa. Se mantienen el consentimiento escrito y el aviso al entrar a la sala.
+**Una sola pieza de transcripción** para las dos: el navegador de ella envía el audio a **Amazon Transcribe** y muestra el texto. Al dictar, solo su micrófono; en la teleconsulta, su micrófono y el audio del cliente, **un flujo por persona** para saber quién habló.
+
+- Se usa Transcribe directamente y no la transcripción de Chime: Chime elige un solo idioma dominante y además envía el texto al dispositivo del cliente. Transcribe en directo puede identificar **varios idiomas** (`es-US` y `en-US`), que hace falta para el *spanglish*.
+- **Por probar en su computadora:** capturar el audio del cliente en su navegador.
+- **Antes del primer audio:** por defecto Amazon Transcribe **guarda y usa el audio para mejorar su servicio**. Hay que activar en la organización de AWS la [política de exclusión de servicios de IA](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_ai-opt-out.html), y la app debe comprobarla antes de transcribir, como hace con la retención de Bedrock.
+- **Dictado:** ella ve y corrige el texto antes de enviarlo. No se usa el reconocimiento de voz del navegador, porque puede enviar el audio a un tercero sin BAA.
+- **No guardar audio no elimina el consentimiento:** la conversación del cliente igual se procesa. Sin consentimiento firmado no hay botón de transcribir, y se avisa al entrar a la sala.
 
 ### Flujo
-1. En la cita o en la nota, ella pulsa **Draft with AI**, confirma el **cliente** y el **tipo** (entrevista inicial o DAP) y da la fuente: fotos, chat o dictado, transcripción o archivo (`.txt`, `.docx`, `.pdf`, `.vtt`).
-2. **Lectura.** Con imágenes, primero se muestra lo leído y se marcan las palabras dudosas. Ella corrige antes de redactar: un error de lectura en un medicamento no debe llegar a la nota. Claude lee la imagen directamente; se compara con Textract en las pruebas.
+1. En la cita o en la nota, ella pulsa **Draft with AI**, confirma el **cliente** y el **tipo** (entrevista inicial o DAP) y da la fuente: texto escrito, dictado, transcripción o archivo (`.txt`, `.docx`, `.pdf`, `.vtt`).
+2. **Revisión de la fuente.** Ella puede corregir el texto antes de redactar: una palabra mal oída en un medicamento no debe llegar a la nota.
 3. **Borrador** con salida estructurada que cumple el esquema existente (`session-note-schema.ts`, `intake-form.ts`). Cada párrafo guarda de qué fragmento salió.
 4. **Validación** en código: esquema, campos prohibidos vacíos y párrafos sin fuente marcados.
 5. Se abre en el `NoteWizard` como cualquier borrador. Ella edita y firma.
-6. **Al firmar se borra la fuente** (transcripción, fotos y conversación de esa nota). Si nunca se firma, a los 30 días, con aviso previo. Los respaldos de la base de datos conservan una copia hasta que vencen: hay que decirlo en el consentimiento o guardar las fuentes fuera de esos respaldos.
+6. **Al firmar se borra la fuente** (transcripción y conversación de esa nota). Si nunca se firma, a los 30 días, con aviso previo. Los respaldos de la base de datos conservan una copia hasta que vencen: hay que decirlo en el consentimiento o guardar las fuentes fuera de esos respaldos.
 
 ### Reglas
 - Lo que no está en la fuente queda **vacío y listado como "falta"**. Nunca se rellena.
@@ -117,14 +124,14 @@ Un solo asistente, que aparece donde ella ya está trabajando:
 4. **Research**, una pestaña del panel con otro aspecto y el aviso "No client data is sent".
 5. **Para revisar**, en el panel del día: borradores sin firmar, sesiones sin nota y facturas pendientes. Son consultas normales; no requieren IA.
 
-Evitar: una página de chat como único acceso, un globo flotante sobre la nota, y botones de "firmar" o "aceptar todo" junto a un borrador de IA. En el teléfono: tomar la foto de los apuntes, y el panel a pantalla completa.
+Evitar: una página de chat como único acceso, un globo flotante sobre la nota, y botones de "firmar" o "aceptar todo" junto a un borrador de IA. En el teléfono: dictar, y el panel a pantalla completa.
 
 La interfaz sigue en inglés, como el resto. El asistente contesta en el idioma en que ella escribe, y las notas se redactan en español.
 
 ## 8. Arquitectura y privacidad
 - **Claude en Amazon Bedrock**, bajo el BAA de AWS ya aceptado. Bedrock, Transcribe, Textract, Chime SDK y SES figuran en la [lista de servicios elegibles para HIPAA](https://aws.amazon.com/compliance/hipaa-eligible-services-reference/) (14 dic 2026). El código actual llama a la API de Anthropic directamente y pide una clave por práctica: se reemplaza por el SDK de Bedrock con el rol de IAM de la tarea.
 - **Retención `none`**, fijada en la cuenta y protegida con una política de la organización. Esto decide el modelo: en Bedrock, **Claude Opus 5.6 y los Fable exigen hasta 30 días de retención y posible revisión humana de AWS** ([documentación](https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html)). Se descartan para datos clínicos.
-- **Modelo:** empezar con **Claude Sonnet 5.6** para todo. Cuesta la mitad que Opus 5.5 por token. Se comparan los dos con los casos de prueba, sobre todo en letra a mano y transcripciones largas; si Sonnet falla en una tarea, solo esa pasa a Opus 5.5. El modelo es configurable por tarea. AWS no nombra a ninguno de los dos entre los que exigen revisión, pero hay que comprobar en la cuenta que aceptan `none`.
+- **Modelo:** empezar con **Claude Sonnet 5.6** para todo. Cuesta la mitad que Opus 5.5 por token. Se comparan los dos con los casos de prueba, sobre todo en transcripciones largas y con *spanglish*; si Sonnet falla en una tarea, solo esa pasa a Opus 5.5. El modelo es configurable por tarea. AWS no nombra a ninguno de los dos entre los que exigen revisión, pero hay que comprobar en la cuenta que aceptan `none`.
 - **Interruptores:** integración nueva `ai_bedrock` (no reutilizar `ai`, que enciende además el agente que responde a clientes y el canal de texto) y el módulo `assistant` por práctica.
 - **Datos nuevos:** `ai_sources` (la fuente; se borra al firmar o a los 30 días), `ai_drafts` (nota, modelo, versión del *prompt*, procedencia por campo) y `ai_style_rules`.
 - **Auditoría nueva:** `ai.source_uploaded`, `ai.draft_generated`, `ai.source_deleted`, `ai.research_query`, `ai.style_updated`. Sin contenido.
@@ -142,20 +149,21 @@ La interfaz sigue en inglés, como el resto. El asistente contesta en el idioma 
 | Fase | Contenido | Se considera lista cuando |
 |---|---|---|
 | **0. Base** | Bedrock con retención `none`, servicios compartidos, auditoría, tablas, casos de prueba ficticios | Una llamada funciona en producción sin datos reales y queda auditada |
-| **1. Notas** | Borrador DAP e intake desde fotos, chat escrito o archivo; vista de fuente y borrador. Después, el dictado | Cero datos inventados y riesgo siempre vacío en los casos de prueba; ella prefiere corregir el borrador a escribir desde cero |
-| **2. Consultas** | Panel lateral, solo lectura, con enlaces | Cada afirmación enlaza a su registro; "no aparece" cuando no hay dato |
-| **3. Gestiones** | Citas, tareas, cargos, facturas y envíos, con tarjetas. En paralelo, sin IA: recordatorios (A1) | Ninguna escritura sin confirmación; todo auditado |
-| **4. Estilo** | Perfil de estilo y rúbrica | Los borradores necesitan menos cambios que en la fase 1 |
-| **5. Investigación** | Directorio de códigos, ICD-10-CM y PubMed | Toda cita existe y abre |
-| **6. En vivo** | Transcripción de la teleconsulta (B12) | Según su spec |
+| **1. Notas** | Borrador DAP e intake desde texto escrito o archivo; vista de fuente y borrador | Cero datos inventados y riesgo siempre vacío en los casos de prueba; ella prefiere corregir el borrador a escribir desde cero |
+| **2. Voz** | Dictado para presenciales; después, transcripción en vivo de la teleconsulta (B12) con consentimiento | Probada con sesiones inventadas y *spanglish*; sin consentimiento no se puede transcribir |
+| **3. Consultas** | Panel lateral, solo lectura, con enlaces | Cada afirmación enlaza a su registro; "no aparece" cuando no hay dato |
+| **4. Gestiones** | Citas, tareas, cargos, facturas y envíos, con tarjetas. En paralelo, sin IA: recordatorios (A1) | Ninguna escritura sin confirmación; todo auditado |
+| **5. Estilo** | Perfil de estilo y rúbrica | Los borradores necesitan menos cambios que en la fase 1 |
+| **6. Investigación** | Directorio de códigos, ICD-10-CM y PubMed | Toda cita existe y abre |
+| *En pausa* | *Fotos de apuntes a mano* | |
 
-La fase 1 va primero: es donde ella más tiempo ahorra y donde un error es más fácil de atrapar, porque siempre revisa. El estilo va después porque necesita borradores corregidos de los que aprender.
+La fase 1 va primero porque las dos formas de voz terminan en el mismo texto y el mismo borrador. El estilo va después porque necesita borradores corregidos de los que aprender.
 
 **Casos de prueba:** unas 20 sesiones ficticias en español de Puerto Rico, con *spanglish*, letra difícil, información que falta, menciones de riesgo y texto que intenta dar órdenes a la IA. Se corren en cada cambio de *prompt* o de modelo. Nunca con clientes reales.
 
 ## 10. Decisiones
 **Tomadas el 22 de diciembre de 2026:**
-- Fuentes: fotos y chat (escrito o dictado) en presenciales; transcripción sin audio guardado en teleconsultas.
+- Fuentes (cambiado el 28 de diciembre): escrito o dictado en presenciales; transcripción sin audio guardado en teleconsultas. Fotos en pausa.
 - La fuente se borra al firmar la nota.
 - El asistente puede crear cargos y enviar facturas y recibos, con confirmación.
 - No se pide la licencia del DSM-5.
