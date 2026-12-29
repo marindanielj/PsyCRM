@@ -1,8 +1,9 @@
 # CLAUDE.md — Open Level
 
 ## Source of Truth
-Project notes live in shared memory (`C:\Users\bryan\.openclaw\workspace\ai-context\memory\`). Open the `project_openlevel_*` entries from `MEMORY-INDEX.md`, starting with `project_openlevel_scope_locked.md`.
-OpenLevel stays separate from the client portal: see D-46 in `ai-context\rules\DECISIONS_ACTIVE.md`.
+`./docs/psycrm` is the source for context on the project we're building for a mental health therapist CRM.
+
+Read the `PLAN_MVP.md` and files starting with `RESULTADOS_*.md` for context on how we're turning OpenLevel into a psychology crm.
 
 ## Architecture & Routing
 This project consists of two main clients that connect to a single backend API (mimicking GoHighLevel).
