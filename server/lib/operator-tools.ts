@@ -8,7 +8,10 @@ import { OpportunitiesRepo } from '../repos/opportunities-repo'
 import { PipelinesRepo } from '../repos/pipelines-repo'
 import type { AnthropicTool } from './anthropic'
 import type { ToolCall, ToolResult } from './agent-runner'
-import { isUniqueViolation } from './db-errors'
+import { audit } from './audit'
+import { bookAppointment, type BookingWarning, type ServiceContext } from './book-appointment'
+import { moveOpportunityToStage } from './pipeline-moves'
+import { AssistantConfirmationsRepo } from '../repos/assistant-confirmations-repo'
 import { normalizePhone } from './contact-match'
 
 /**
@@ -330,6 +333,21 @@ interface WriteOpsDeps {
   sendText?: SendTextFn
 }
 
+/** Who confirmed and what a write may set off. Only the confirm path has one: the chat loop never performs anything. */
+interface PerformContext extends Omit<ServiceContext, 'via'> {
+  externalBusy?: boolean
+}
+
+/** `done: false` means nothing was changed or sent, so the same card may be tried again. */
+type Performed = { done: boolean; message: string }
+const done = (message: string): Performed => ({ done: true, message })
+const nothingDone = (message: string): Performed => ({ done: false, message })
+
+const BOOKING_WARNINGS: Record<BookingWarning, string> = {
+  overlaps_personal_calendar: 'It overlaps something in your personal calendar.',
+  telepsychology_consent_missing: 'There is no signed telepsychology consent on file for this client.',
+}
+
 /**
  * The write half of the operator toolset, factored out so the SAME validation and
  * the SAME mutation back BOTH paths: the propose path (chat loop) and the confirm
@@ -341,10 +359,8 @@ interface WriteOpsDeps {
  */
 function makeWriteOps({ db, locationId, sendText }: WriteOpsDeps) {
   const contacts = new ContactsRepo(db, locationId)
-  const tasks = new ContactTasksRepo(db, locationId)
   const opps = new OpportunitiesRepo(db, locationId)
   const pipelines = new PipelinesRepo(db, locationId)
-  const appointments = new AppointmentsRepo(db, locationId)
   const calendars = new CalendarsRepo(db, locationId)
 
   /**
@@ -524,55 +540,64 @@ function makeWriteOps({ db, locationId, sendText }: WriteOpsDeps) {
     }
   }
 
-  async function perform(verb: string, params: Record<string, unknown>): Promise<string> {
+  async function perform(verb: string, params: Record<string, unknown>, ctx: PerformContext): Promise<Performed> {
+    const via = 'assistant' as const
     switch (verb) {
       case 'book_appointment': {
         const prep = await prepareBooking(params)
-        if (!prep.ok) return prep.error // target vanished between propose and confirm
-        const notes = str(params.notes)
-        try {
-          const appt = await appointments.create({
-            calendarId: prep.calId,
-            contactId: prep.contactId,
-            title: prep.title,
-            startsAt: prep.startsAt,
-            endsAt: prep.endsAt,
-            notes: notes || null,
-          })
-          return `Booked "${appt.title}" for ${prep.when}.`
-        } catch (err) {
-          // A double-book is a benign conflict, not a fault: report it plainly and
-          // return ok so the operator just picks another time. Any other error
-          // rethrows — a real fault must never be masked as a slot clash.
-          if (isUniqueViolation(err))
-            return 'That time was just taken by another booking — pick another open time. Nothing was booked.'
-          throw err
+        if (!prep.ok) return nothingDone(prep.error) // target vanished between propose and confirm
+        const r = await bookAppointment(
+          db,
+          locationId,
+          { calendarId: prep.calId, contactId: prep.contactId, title: prep.title, startsAt: prep.startsAt, endsAt: prep.endsAt, notes: str(params.notes) || null },
+          { ...ctx, via },
+        )
+        if (!r.ok) {
+          return nothingDone(
+            r.error === 'time already booked'
+              ? 'That time was just taken by another booking — pick another open time. Nothing was booked.'
+              : 'That client or calendar no longer exists — nothing was booked.',
+          )
         }
+        return done([`Booked "${r.appointment.title}" for ${prep.when}.`, ...r.warnings.map((w) => BOOKING_WARNINGS[w])].join(' '))
       }
-      case 'tag_contact': {
-        const c = await contacts.addTag(str(params.contactId), str(params.tag))
-        if (!c) return 'That contact no longer exists — nothing was changed.'
-        return `Tagged ${c.name ?? 'the contact'} as "${str(params.tag)}".`
-      }
+      case 'tag_contact':
       case 'untag_contact': {
-        const c = await contacts.removeTag(str(params.contactId), str(params.tag))
-        if (!c) return 'That contact no longer exists — nothing was changed.'
-        return `Removed the tag "${str(params.tag)}" from ${c.name ?? 'the contact'}.`
+        const adding = verb === 'tag_contact'
+        const tag = str(params.tag)
+        const c = await db.transaction(async (tx) => {
+          const repo = new ContactsRepo(tx, locationId)
+          const row = await (adding ? repo.addTag(str(params.contactId), tag) : repo.removeTag(str(params.contactId), tag))
+          if (row) await audit(tx, locationId, { action: adding ? 'contact.tag_added' : 'contact.tag_removed', entityType: 'contact', entityId: row.id, contactId: row.id, details: { tag, via }, ...ctx.audit })
+          return row
+        })
+        if (!c) return nothingDone('That contact no longer exists — nothing was changed.')
+        const who = c.name ?? 'the contact'
+        return done(adding ? `Tagged ${who} as "${tag}".` : `Removed the tag "${tag}" from ${who}.`)
       }
       case 'create_task': {
-        const dueAt = str(params.dueAt)
-        const t = await tasks.create({ contactId: str(params.contactId), title: str(params.title), dueAt: dueAt || undefined })
-        return `Created the task "${t.title}".`
+        const contactId = str(params.contactId)
+        const t = await db.transaction(async (tx) => {
+          const row = await new ContactTasksRepo(tx, locationId).create({ contactId, title: str(params.title), dueAt: str(params.dueAt) || undefined })
+          await audit(tx, locationId, { action: 'task.created', entityType: 'task', entityId: row.id, contactId, details: { via }, ...ctx.audit })
+          return row
+        })
+        return done(`Created the task "${t.title}".`)
       }
       case 'move_opportunity': {
-        const o = await opps.move(str(params.opportunityId), str(params.stageId))
-        if (!o) return 'That deal no longer exists — nothing was changed.'
-        return `Moved the deal "${o.name}" to its new stage.`
+        const r = await moveOpportunityToStage(db, locationId, { opportunityId: str(params.opportunityId), stageId: str(params.stageId), origin: 'operator', via, audit: ctx.audit, dispatch: ctx.dispatch })
+        if (!r.ok) return nothingDone('That deal or stage no longer exists — nothing was changed.')
+        return done(r.changed ? `Moved the deal "${r.opportunity.name}" to its new stage.` : `The deal "${r.opportunity.name}" was already in that stage.`)
       }
       case 'set_opportunity_status': {
-        const o = await opps.setStatus(str(params.opportunityId), str(params.status))
-        if (!o) return 'That deal no longer exists — nothing was changed.'
-        return `Marked the deal "${o.name}" as ${str(params.status)}.`
+        const status = str(params.status)
+        const o = await db.transaction(async (tx) => {
+          const row = await new OpportunitiesRepo(tx, locationId).setStatus(str(params.opportunityId), status)
+          if (row) await audit(tx, locationId, { action: 'opportunity.status_changed', entityType: 'opportunity', entityId: row.id, contactId: row.contact_id ?? null, details: { to: status, via }, ...ctx.audit })
+          return row
+        })
+        if (!o) return nothingDone('That deal no longer exists — nothing was changed.')
+        return done(`Marked the deal "${o.name}" as ${status}.`)
       }
       case 'send_text': {
         // Re-derive the destination from contactId (a forged e164 in params is
@@ -581,40 +606,42 @@ function makeWriteOps({ db, locationId, sendText }: WriteOpsDeps) {
         // texting credential. Every outcome maps to an honest sentence — we never
         // claim a text went out unless the rail says it did.
         const prep = await prepareText(params)
-        if (!prep.ok) return prep.error // contact or phone vanished between propose and confirm
+        if (!prep.ok) return nothingDone(prep.error) // contact or phone vanished between propose and confirm
         const nonce = str(params.nonce)
-        if (!sendText) return "Texting isn't set up on this server yet, so nothing was sent."
+        if (!sendText) return nothingDone("Texting isn't set up on this server yet, so nothing was sent.")
         // The contact's state goes to the gateway, which turns it into the legal
         // texting window. An empty state comes back as unknown_state below.
         const result = await sendText(prep.e164, prep.body, nonce, prep.state)
         if (result.ok) {
-          return result.deduped
-            ? `That text to ${prep.who} was already sent, so I didn't send it again.`
-            : `Sent your text to ${prep.who}.`
+          await audit(db, locationId, { action: 'contact.texted', entityType: 'contact', entityId: prep.contactId, contactId: prep.contactId, details: { via }, ...ctx.audit })
+          // A repeat means an earlier try did go out without us knowing: it is recorded now.
+          if (result.deduped) return done(`That text to ${prep.who} was already sent, so I didn't send it again.`)
+          return done(`Sent your text to ${prep.who}.`)
         }
         switch (result.reason) {
           case 'outside_window':
-            return "It's outside legal texting hours right now, so nothing was sent. Texts can only go out between 8am and 9pm in the contact's own state."
+            return nothingDone("It's outside legal texting hours right now, so nothing was sent. Texts can only go out between 8am and 9pm in the contact's own state.")
           case 'unknown_state':
             // We can't know the legal hours without knowing the state, so we refuse
             // rather than guess (a wrong guess could send a text too late). Actionable.
-            return `I don't know which state ${prep.who} is in, so I can't tell which texting hours are legal there. Set their state on the contact, then I can send.`
+            return nothingDone(`I don't know which state ${prep.who} is in, so I can't tell which texting hours are legal there. Set their state on the contact, then I can send.`)
           case 'not_configured':
-            return "Texting isn't set up on this server yet, so nothing was sent."
+            return nothingDone("Texting isn't set up on this server yet, so nothing was sent.")
           case 'bad_phone':
-            return `${prep.who}'s phone number doesn't look like one I can text, so nothing was sent.`
+            return nothingDone(`${prep.who}'s phone number doesn't look like one I can text, so nothing was sent.`)
           case 'in_flight':
-            return `That text to ${prep.who} is already going out, so I didn't send it twice. Check the thread to confirm it landed.`
+            return nothingDone(`That text to ${prep.who} is already going out, so I didn't send it twice. Check the thread to confirm it landed.`)
           case 'failed':
           default:
+            // Retrying is safe either way: the gateway drops a repeated nonce.
             // AMBIGUOUS: the rail couldn't get a clear answer, so the text may or
             // may not have gone out. We must NOT claim "nothing was sent" — that
             // would be a lie if it did. Tell the operator to look before retrying.
-            return `I couldn't confirm the text to ${prep.who} went through. Check the thread before sending again, so they don't get it twice.`
+            return nothingDone(`I couldn't confirm the text to ${prep.who} went through. Check the thread before sending again, so they don't get it twice.`)
         }
       }
       default:
-        return `The ${verb} action is not available yet.`
+        return nothingDone(`The ${verb} action is not available yet.`)
     }
   }
 
@@ -793,11 +820,18 @@ export interface ConfirmDeps {
   locationId: string
   now?: () => Date
   sendText?: SendTextFn
+  /** Who confirmed. Every write is recorded under this name, marked as prepared by the assistant. */
+  audit: ServiceContext['audit']
+  dispatch?: ServiceContext['dispatch']
+  /** Calendar sync is on: warn when a booking lands on something in her personal calendar. */
+  externalBusy?: boolean
+  /** The proposal's id. With it, confirming the same card twice does the action once. */
+  confirmationId?: string
 }
 
 /** The action to perform, exactly as the proposal recorded it. The proposal's id
  *  is deliberately NOT here: the server re-derives everything from {verb, params},
- *  so a forged or stale id can never redirect the write. */
+ *  so a forged or stale id can never redirect the write (it only stops a repeat). */
 export interface ConfirmInput {
   verb: string
   params: Record<string, unknown>
@@ -805,7 +839,7 @@ export interface ConfirmInput {
 
 export interface ConfirmResult {
   ok: boolean
-  status: 200 | 400
+  status: 200 | 400 | 409
   message: string
 }
 
@@ -814,8 +848,8 @@ export interface ConfirmResult {
  * that mutates. It re-validates the verb against the write allowlist (a forged
  * verb is refused), re-resolves {verb, params} against the live DB (a target
  * deleted since the proposal is caught here, not blindly written), then performs
- * the single write. There is no proposal store: the proposal's id was a UI handle
- * only, and trust lives entirely in this server-side re-resolution.
+ * the single write, audited. Trust lives entirely in this server-side re-resolution;
+ * the proposal's id is only remembered so that a second tap does not repeat it.
  */
 export async function confirmOperatorWrite(deps: ConfirmDeps, action: ConfirmInput): Promise<ConfirmResult> {
   const now = deps.now ?? (() => new Date())
@@ -825,5 +859,19 @@ export async function confirmOperatorWrite(deps: ConfirmDeps, action: ConfirmInp
   const ops = makeWriteOps({ db: deps.db, locationId: deps.locationId, now, sendText: deps.sendText })
   const r = await ops.resolve(action.verb, action.params ?? {}, 'confirm')
   if (!r.ok) return { ok: false, status: 400, message: r.error }
-  return { ok: true, status: 200, message: await ops.perform(action.verb, r.params) }
+
+  const ctx: PerformContext = { audit: deps.audit, dispatch: deps.dispatch, externalBusy: deps.externalBusy }
+  const id = deps.confirmationId
+  if (!id) return { ok: true, status: 200, message: (await ops.perform(action.verb, r.params, ctx)).message }
+
+  const confirmations = new AssistantConfirmationsRepo(deps.db, deps.locationId)
+  const claim = await confirmations.claim(id, action.verb, deps.audit.actor.id ?? '')
+  if (claim === 'done') return { ok: true, status: 200, message: 'That was already done, so I did not do it again.' }
+  if (claim === 'unfinished') {
+    return { ok: false, status: 409, message: 'That change was already started and I cannot confirm how it ended. Check the record before asking me again.' }
+  }
+  // If perform throws, the claim stays: the change may have happened half way, and doing it twice is worse than checking.
+  const result = await ops.perform(action.verb, r.params, ctx)
+  await (result.done ? confirmations.finish(id) : confirmations.release(id))
+  return { ok: true, status: 200, message: result.message }
 }

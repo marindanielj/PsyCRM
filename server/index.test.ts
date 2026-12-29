@@ -55,6 +55,7 @@ test('createApp threads the gateway text rail into the assistant /confirm send_t
   db.enqueue([{ id: 'locA' }]) // locationAccess: hasAccess -> granted
   db.enqueue([{ settings: { enabledModules: ['assistant'] } }]) // module gate: this practice has the assistant on
   db.enqueue([CONTACT]) // resolve(confirm) -> prepareText -> contacts.get
+  db.enqueue([{ id: 'p1' }]) // the confirmation is claimed
   db.enqueue([CONTACT]) // perform -> prepareText -> contacts.get
   const calls: Array<{ e164: string; body: string; nonce: string }> = []
   const sendText: SendTextFn = async (e164, body, nonce) => {
@@ -67,7 +68,7 @@ test('createApp threads the gateway text rail into the assistant /confirm send_t
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: `ol_session=${token}` },
-      body: JSON.stringify({ verb: 'send_text', params: { contactId: 'c1', body: 'Hi Jane', nonce: 'n1' } }),
+      body: JSON.stringify({ id: 'p1', verb: 'send_text', params: { contactId: 'c1', body: 'Hi Jane', nonce: 'n1' } }),
     },
   )
   expect(res.status).toBe(200)
@@ -115,6 +116,7 @@ const cookie = () => ({ Cookie: `ol_session=${createSession({ operatorId: 'op1' 
 const MOUNTS: Record<Integration, string[]> = {
   chatwoot: ['/api/webhooks/chatwoot'],
   ai: ['/api/loc/:loc/assistant'],
+  ai_bedrock: [], // nothing yet: note drafts will be the first route
   public_pages: ['/api/public/f', '/api/public/forms', '/api/public/reviews', '/api/public/courses', '/api/public/blog', '/api/public/communities', '/api/public/surveys', '/api/public/proposals', '/api/public/l', '/api/public/ref'],
   payments: ['/api/public/pay'],
   voice: ['/api/public/voice'],

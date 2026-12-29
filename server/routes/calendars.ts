@@ -10,9 +10,9 @@ import { VideoMeetingsRepo } from '../repos/video-meetings-repo'
 import type { Database } from '../db/database'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { audit, auditContext } from '../lib/audit'
+import { bookAppointment, overlapWarnings } from '../lib/book-appointment'
 import { MODALITIES } from '../lib/clinical-vocab'
 import { hasTelepsychologyConsent } from '../lib/telepsychology-consent'
-import { CalendarSyncRepo } from '../repos/calendar-sync-repo'
 import { TimelineRepo } from '../repos/timeline-repo'
 
 const APPOINTMENT_STATUS = ['scheduled', 'confirmed', 'checked_in', 'completed', 'cancelled', 'no_show'] as const
@@ -114,12 +114,6 @@ export function calendarsRoute(deps: {
 }): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
 
-  /** Advice, never a refusal: she may knowingly book over her own personal calendar. */
-  const warningsFor = async (loc: string, startsAt: string, endsAt: string): Promise<string[]> =>
-    deps.externalBusy && (await new CalendarSyncRepo(deps.db, loc).overlaps(new Date(startsAt), new Date(endsAt)))
-      ? ['overlaps_personal_calendar']
-      : []
-
   app.get('/', async (c) => {
     const loc = c.get('locationId')
     const calendars = await new CalendarsRepo(deps.db, loc).list()
@@ -166,43 +160,9 @@ export function calendarsRoute(deps: {
   app.post('/appointments', zValidator('json', createApptSchema), async (c) => {
     const loc = c.get('locationId')
     const input = c.req.valid('json')
-    // An appointment may only be booked on a calendar this location owns. The
-    // lookup is scoped, so a foreign or missing calendarId is a 400 rather than
-    // an appointment attached to another tenant's calendar.
-    const calendar = await new CalendarsRepo(deps.db, loc).get(input.calendarId)
-    if (!calendar) return c.json({ error: 'unknown calendar' }, 400)
-    // Same for the client: a contact id from another practice must not be attachable.
-    if (input.contactId && !(await new ContactsRepo(deps.db, loc).get(input.contactId))) return c.json({ error: 'unknown contact' }, 400)
-    try {
-      const appointment = await deps.db.transaction(async (tx) => {
-        const created = await new AppointmentsRepo(tx, loc).create({ ...input, modality: input.modality ?? calendar.default_modality })
-        await audit(tx, loc, {
-          action: 'appointment.created',
-          entityType: 'appointment',
-          entityId: created.id,
-          contactId: created.contact_id ?? null,
-          details: { calendarId: input.calendarId, startsAt: created.starts_at, modality: created.modality },
-          ...auditContext(c),
-        })
-        return created
-      })
-      // A session booked by the therapist counts exactly like one a client booked: the onboarding card
-      // moves on to "First appointment booked" (a live appointment_booked workflow does it).
-      if (appointment.contact_id) {
-        await deps.dispatch?.({ locationId: loc, triggerType: 'appointment_booked', contactId: appointment.contact_id, payload: { appointmentId: appointment.id, calendarId: input.calendarId, source: 'operator' }, depth: 0 })
-      }
-      const warnings = await warningsFor(loc, appointment.starts_at, appointment.ends_at)
-      // A video session with no signed telepsychology consent on file: tell her, never block her.
-      if (appointment.modality === 'telehealth_video' && appointment.contact_id && !(await hasTelepsychologyConsent(deps.db, loc, appointment.contact_id))) {
-        warnings.push('telepsychology_consent_missing')
-      }
-      return c.json({ ok: true, appointment, warnings }, 201)
-    } catch (err) {
-      // The no-double-book index refused this calendar+instant. An honest 409,
-      // not a 500 — the operator must pick another time.
-      if (isUniqueViolation(err)) return c.json({ error: 'time already booked' }, 409)
-      throw err
-    }
+    const r = await bookAppointment(deps.db, loc, input, { audit: auditContext(c), dispatch: deps.dispatch, externalBusy: deps.externalBusy })
+    if (!r.ok) return c.json({ error: r.error }, r.error === 'time already booked' ? 409 : 400)
+    return c.json({ ok: true, appointment: r.appointment, warnings: r.warnings }, 201)
   })
 
   app.patch('/appointments/:id', zValidator('json', patchApptSchema), async (c) => {
@@ -298,7 +258,7 @@ export function calendarsRoute(deps: {
     if (!outcome.ok) return c.json({ error: outcome.error }, outcome.status)
     const appointment = outcome.appointment
     // A move is the only change that can land on top of her own calendar.
-    const warnings = hasMove ? await warningsFor(loc, appointment.starts_at, appointment.ends_at) : []
+    const warnings = hasMove ? await overlapWarnings(deps.db, loc, appointment.starts_at, appointment.ends_at, deps.externalBusy) : []
     // Switching to video for a client with no consent on file: tell her, never block her.
     if (body.modality === 'telehealth_video' && appointment.contact_id && !(await hasTelepsychologyConsent(deps.db, loc, appointment.contact_id))) {
       warnings.push('telepsychology_consent_missing')

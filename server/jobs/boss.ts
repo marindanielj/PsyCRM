@@ -1,6 +1,8 @@
 import { nanoid } from 'nanoid'
 import { PgBoss } from 'pg-boss'
 import { type AgentReplyDeps, type AgentReplyPayload, handleAgentReply } from './agent-reply'
+import type { Database } from '../db/database'
+import { eraseExpiredAiSources } from '../repos/ai-repo'
 import { type SyncDeps, syncDue } from '../lib/calendar-sync'
 import { type WorkflowEvent, dispatchWorkflowEvent } from './workflow-dispatcher'
 import type { WorkflowRunnerDeps } from './workflow-runner'
@@ -8,6 +10,8 @@ import type { WorkflowRunnerDeps } from './workflow-runner'
 export const AGENT_REPLY_QUEUE = 'agent.reply.dispatch'
 export const WORKFLOW_DISPATCH_QUEUE = 'workflow.dispatch'
 export const CALENDAR_SYNC_QUEUE = 'calendar.sync'
+export const AI_SOURCE_EXPIRY_QUEUE = 'ai.source.expiry'
+export const AI_SOURCE_EXPIRY_CRON = '20 * * * *'
 /** Every five minutes; a calendar is only re-read once its last attempt is older than SYNC_MIN_AGE_MS, so a pass is cheap. */
 export const CALENDAR_SYNC_CRON = '*/5 * * * *'
 
@@ -121,5 +125,17 @@ export async function registerCalendarSyncWorker(boss: PgBoss, deps: SyncDeps): 
   await boss.schedule(CALENDAR_SYNC_QUEUE, CALENDAR_SYNC_CRON)
   await boss.work(CALENDAR_SYNC_QUEUE, SINGLE_JOB, async () => {
     await syncDue(deps)
+  })
+}
+
+/**
+ * Every hour, erase the sources of AI drafts whose 30 days are up. Registered ALWAYS, not only while the AI integration is
+ * on: turning the AI off must not leave client material behind. A failed pass is simply the next hour's work.
+ */
+export async function registerAiSourceExpiryWorker(boss: PgBoss, deps: { db: Database }): Promise<void> {
+  await boss.createQueue(AI_SOURCE_EXPIRY_QUEUE)
+  await boss.schedule(AI_SOURCE_EXPIRY_QUEUE, AI_SOURCE_EXPIRY_CRON)
+  await boss.work(AI_SOURCE_EXPIRY_QUEUE, SINGLE_JOB, async () => {
+    await eraseExpiredAiSources(deps.db)
   })
 }

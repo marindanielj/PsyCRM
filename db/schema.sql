@@ -2149,3 +2149,83 @@ ALTER TABLE charges ALTER COLUMN cpt_code DROP NOT NULL;
 ALTER TABLE charges DROP CONSTRAINT IF EXISTS charge_session_or_service;
 ALTER TABLE charges ADD CONSTRAINT charge_session_or_service CHECK ((cpt_code IS NOT NULL) <> (service_name IS NOT NULL));
 
+
+-- =============================================================================
+-- AI note drafts, phase 0 (docs/psycrm/specs/future-ai-assistant.md)
+-- =============================================================================
+
+-- What a draft is written from: a photo of handwritten notes, what the therapist told the assistant, a transcript. It hangs
+-- from a DRAFT note and lives as little as possible: erased when the note is signed or deleted, and never kept past 30 days.
+CREATE TABLE IF NOT EXISTS ai_sources (
+  id            text PRIMARY KEY,
+  location_id   text NOT NULL REFERENCES locations(id) ON DELETE RESTRICT,
+  note_id       text NOT NULL REFERENCES session_notes(id) ON DELETE RESTRICT,
+  contact_id    text NOT NULL REFERENCES contacts(id) ON DELETE RESTRICT,
+  kind          text NOT NULL CHECK (kind IN ('photo','chat','transcript','file')),
+  content_type  text NOT NULL CHECK (content_type IN ('text/plain','image/jpeg','image/png','application/pdf')),
+  size_bytes    int NOT NULL CHECK (size_bytes BETWEEN 1 AND 5242880),
+  sha256        text NOT NULL,
+  data          bytea NOT NULL CHECK (octet_length(data) <= 5242880),
+  created_by    text NOT NULL,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  expires_at    timestamptz NOT NULL DEFAULT now() + interval '30 days',
+  CONSTRAINT ai_sources_expiry CHECK (expires_at <= created_at + interval '30 days')
+);
+CREATE INDEX IF NOT EXISTS ai_sources_by_note ON ai_sources(note_id);
+CREATE INDEX IF NOT EXISTS ai_sources_by_expiry ON ai_sources(expires_at);
+
+-- The application erases (and audits) the sources when it signs or deletes a note. This is the backstop: whatever path
+-- signs or deletes one, its sources cannot outlive it.
+CREATE OR REPLACE FUNCTION session_note_erase_ai_sources() RETURNS trigger AS $$
+BEGIN
+  DELETE FROM ai_sources WHERE note_id = NEW.id;
+  RETURN NULL;
+END $$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS session_note_erase_ai_sources ON session_notes;
+CREATE TRIGGER session_note_erase_ai_sources AFTER UPDATE ON session_notes
+  FOR EACH ROW WHEN (NEW.status = 'signed' OR NEW.deleted_at IS NOT NULL)
+  EXECUTE FUNCTION session_note_erase_ai_sources();
+
+-- Which model and prompt wrote a draft, and where each field came from (ids and closed values, never quotations: those would
+-- outlive the source). What the draft said is in the note's own revisions.
+CREATE TABLE IF NOT EXISTS ai_drafts (
+  id              text PRIMARY KEY,
+  location_id     text NOT NULL REFERENCES locations(id) ON DELETE RESTRICT,
+  note_id         text NOT NULL REFERENCES session_notes(id) ON DELETE RESTRICT,
+  contact_id      text NOT NULL REFERENCES contacts(id) ON DELETE RESTRICT,
+  model           text NOT NULL,
+  prompt_version  text NOT NULL,
+  provenance      jsonb NOT NULL DEFAULT '{}',
+  input_tokens    int NOT NULL CHECK (input_tokens >= 0),
+  output_tokens   int NOT NULL CHECK (output_tokens >= 0),
+  created_by      text NOT NULL,
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ai_drafts_by_note ON ai_drafts(note_id, created_at);
+
+-- How the therapist likes her notes written. A learned rule starts as 'proposed' and does nothing until she accepts it.
+CREATE TABLE IF NOT EXISTS ai_style_rules (
+  id            text PRIMARY KEY,
+  location_id   text NOT NULL REFERENCES locations(id) ON DELETE RESTRICT,
+  operator_id   text NOT NULL,
+  applies_to    text NOT NULL DEFAULT 'all' CHECK (applies_to IN ('all','dap','intake')),
+  rule          text NOT NULL CHECK (char_length(trim(rule)) BETWEEN 1 AND 300),
+  origin        text NOT NULL CHECK (origin IN ('therapist','learned')),
+  status        text NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed','active','rejected')),
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  decided_at    timestamptz,
+  CONSTRAINT ai_style_rules_decided CHECK ((status = 'proposed') = (decided_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS ai_style_rules_by_operator ON ai_style_rules(location_id, operator_id, status);
+
+-- One row per action the assistant prepared and the operator confirmed, so a second tap (or a retry after a lost answer)
+-- never does it twice. done_at stays NULL if the action was interrupted half way.
+CREATE TABLE IF NOT EXISTS assistant_confirmations (
+  location_id   text NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
+  id            text NOT NULL,
+  verb          text NOT NULL,
+  operator_id   text NOT NULL,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  done_at       timestamptz,
+  PRIMARY KEY (location_id, id)
+);

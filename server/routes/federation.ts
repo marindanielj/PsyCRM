@@ -210,7 +210,7 @@ export function federationRoute(deps: FederationRouteDeps) {
     } else {
       action = { verb: parsed.data.verb, params: parsed.data.params }
     }
-    const r = await confirmOperatorWrite({ db: deps.db, locationId: loc, sendText: deps.sendText, now }, action)
+    const r = await confirmOperatorWrite({ db: deps.db, locationId: loc, sendText: deps.sendText, now, audit: { actor: { type: 'system', label: 'Hub gateway' } } }, action)
     if (!r.ok) return c.json({ ok: false, reason: 'rejected', detail: r.message } satisfies ConfirmResult, 200)
     return c.json({ ok: true, detail: r.message } satisfies ConfirmResult, 200)
   })

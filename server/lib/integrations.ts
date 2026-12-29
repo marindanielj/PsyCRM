@@ -24,6 +24,11 @@ export const INTEGRATIONS = {
     mounts: 'Claude client, the agent-reply worker, the assistant routes and the approve-first text rail',
     vendor: 'Anthropic (and the text gateway)',
   },
+  ai_bedrock: {
+    label: 'Claude on Amazon Bedrock',
+    mounts: 'nothing yet: it allows `npm run ai:check` to call the model with an invented session (note drafts come next). It never turns on what `ai` does',
+    vendor: 'AWS (under the BAA already signed), only with the account\'s Bedrock data retention set to `none`',
+  },
   public_pages: {
     label: 'Public marketing pages',
     mounts: '/api/public/{f,forms,reviews,courses,blog,communities,surveys,proposals,l,ref}',

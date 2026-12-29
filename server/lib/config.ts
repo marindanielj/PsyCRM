@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { type AiModels, DEFAULT_AI_MODEL, modelProblem, parseTaskModels } from './ai/models'
 import { INTEGRATION_NAMES, type Integration, parseIntegrations } from './integrations'
 
 /**
@@ -53,6 +54,17 @@ const EnvSchema = z.object({
   SES_CONFIGURATION_SET: z.string().optional(),
   /** Amazon Chime SDK region for built-in video sessions (the task role is the credential). Unset = video rooms off. */
   CHIME_REGION: z.string().optional(),
+  /** Claude on Amazon Bedrock (integration `ai_bedrock`): region, default model, and per-task exceptions (lib/ai/models.ts). */
+  BEDROCK_REGION: z.string().optional(),
+  BEDROCK_MODEL: z.string().default(DEFAULT_AI_MODEL).superRefine((id, ctx) => {
+    const problem = modelProblem(id)
+    if (problem) ctx.addIssue({ code: 'custom', message: `model "${id}" ${problem}` })
+  }),
+  BEDROCK_TASK_MODELS: z.string().default('').transform((raw, ctx): AiModels['byTask'] => {
+    const { byTask, problems } = parseTaskModels(raw)
+    for (const message of problems) ctx.addIssue({ code: 'custom', message })
+    return problems.length > 0 ? z.NEVER : byTask
+  }),
   // Directory holding the built web app (vite build output) to serve from the API
   // process. Empty = serve no static files (dev: Vite serves the SPA itself).
   STATIC_DIR: z.string().optional(),
@@ -73,6 +85,9 @@ function assertProdSecret(name: string, value: string, devDefault: string): void
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
   const config = EnvSchema.parse(env)
+  if (config.ENABLED_INTEGRATIONS.includes('ai_bedrock') && !config.BEDROCK_REGION?.startsWith('us-')) {
+    throw new Error('BEDROCK_REGION must be a US region (e.g. us-east-1) when ai_bedrock is on')
+  }
   if (config.NODE_ENV === 'production') {
     assertProdSecret('SESSION_SECRET', config.SESSION_SECRET, DEV_SESSION_SECRET)
     // The Chatwoot webhook secret only matters while that integration is on.

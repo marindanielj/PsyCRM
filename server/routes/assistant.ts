@@ -5,6 +5,8 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import type { ClaudeClient } from '../jobs/agent-reply'
 import { runOperatorAssistant } from '../lib/operator-assistant'
+import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
+import { auditContext } from '../lib/audit'
 import { confirmOperatorWrite, type SendTextFn } from '../lib/operator-tools'
 import { resolveSecret } from '../lib/vault'
 
@@ -13,7 +15,7 @@ import { resolveSecret } from '../lib/vault'
  *   - /messages: the chat page sends the running operator↔assistant history plus
  *     the new message; it returns the assistant's reply AND any changes the agent
  *     PREPARED for confirmation (proposals). The chat turn never mutates.
- *   - /confirm: performs ONE prepared change ({verb, params}) — the only write path
+ *   - /confirm: performs ONE prepared change ({id, verb, params}), audited — the only write path
  *     in the whole assistant. locationId comes from the trusted context, never the
  *     body, so a confirm can never reach another tenant.
  * Mounted behind operatorAuth + locationAccess, so the locationId on the context is
@@ -29,6 +31,10 @@ export interface AssistantRouteDeps {
   /** The gateway text rail, passed through to /confirm's send_text. Absent =
    *  texting not wired up; confirming a send_text honestly reports "not set up". */
   sendText?: SendTextFn
+  /** Fired after a confirmed change, exactly as when the operator makes it by hand. */
+  dispatch?: WorkflowDispatch
+  /** Calendar sync is on: warn when a booking overlaps her personal calendar. */
+  externalBusy?: boolean
 }
 
 const turnSchema = z.object({ role: z.enum(['operator', 'assistant']), content: z.string() })
@@ -36,7 +42,8 @@ const sendSchema = z.object({ history: z.array(turnSchema).default([]), message:
 // The confirm body is deliberately loose: confirmOperatorWrite re-validates the
 // verb against the write allowlist and re-resolves params against the live DB, so
 // the route only has to ensure a verb is present.
-const confirmSchema = z.object({ verb: z.string().min(1), params: z.record(z.string(), z.unknown()).default({}) })
+// `id` is the proposal's: confirming the same card again never repeats the change.
+const confirmSchema = z.object({ id: z.string().min(1).max(64), verb: z.string().min(1), params: z.record(z.string(), z.unknown()).default({}) })
 
 export function assistantRoute(deps: AssistantRouteDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
@@ -59,8 +66,11 @@ export function assistantRoute(deps: AssistantRouteDeps): Hono<AppEnv> {
   // The tenant is the context's locationId (set by locationAccess), never the body.
   app.post('/confirm', zValidator('json', confirmSchema), async (c) => {
     const loc = c.get('locationId')
-    const { verb, params } = c.req.valid('json')
-    const result = await confirmOperatorWrite({ db: deps.db, locationId: loc, sendText: deps.sendText }, { verb, params })
+    const { id, verb, params } = c.req.valid('json')
+    const result = await confirmOperatorWrite(
+      { db: deps.db, locationId: loc, sendText: deps.sendText, audit: auditContext(c), dispatch: deps.dispatch, externalBusy: deps.externalBusy, confirmationId: id },
+      { verb, params },
+    )
     if (!result.ok) return c.json({ error: result.message }, result.status)
     return c.json({ message: result.message })
   })

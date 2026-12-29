@@ -24,6 +24,7 @@ export const AUDIT_ACTIONS = {
   'contact.restored': 'Client restored',
   'contact.tag_added': 'Tag added',
   'contact.tag_removed': 'Tag removed',
+  'contact.texted': 'Text message sent to the client',
   'contact.custom_fields_updated': 'Custom fields changed',
   'contact.updated_from_intake': 'Client details updated from intake form',
   'contact.note_added': 'Client record note added',
@@ -135,6 +136,13 @@ export const AUDIT_ACTIONS = {
   'document.downloaded': 'Signed documents downloaded',
   'document.viewed_by_operator': 'Signed document opened',
   'signer.completed': 'Signer completed all documents',
+  // AI notes. Ids, model and counts only, never what a source or a draft says
+  'ai.connection_checked': 'AI connection tested with an invented session',
+  'ai.source_uploaded': 'Source for an AI draft added',
+  'ai.source_deleted': 'Source for an AI draft erased',
+  'ai.draft_generated': 'Note draft written by AI',
+  'ai.research_query': 'Research question asked to the AI',
+  'ai.style_updated': 'Writing style rules changed',
   // the audit log itself
   'audit.exported': 'Audit log exported',
 } as const
@@ -153,6 +161,7 @@ export const AUDIT_CATEGORIES = [
   { key: 'settings', label: 'Settings', prefixes: ['practice.', 'publicpage.'] },
   { key: 'calendar', label: 'Calendar sync', prefixes: ['calendar.'] },
   { key: 'billing', label: 'Billing', prefixes: ['billing.', 'charge.', 'superbill.', 'invoice.', 'receipt.', 'payment.'] },
+  { key: 'ai', label: 'AI', prefixes: ['ai.'] },
   { key: 'audit', label: 'Audit log', prefixes: ['audit.'] },
 ] as const
 

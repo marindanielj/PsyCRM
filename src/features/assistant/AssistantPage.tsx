@@ -102,7 +102,7 @@ export function AssistantPage() {
     if (!loc) return
     setResolved((r) => ({ ...r, [key]: { status: 'confirming' } }))
     try {
-      const { message } = await api.assistantConfirm(loc, p.verb, p.params)
+      const { message } = await api.assistantConfirm(loc, p.id, p.verb, p.params)
       setResolved((r) => ({ ...r, [key]: { status: 'done' } }))
       setTurns((prev) => [...prev, { role: 'assistant', content: message }])
     } catch (err) {

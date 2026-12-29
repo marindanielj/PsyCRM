@@ -38,6 +38,14 @@ export interface Settings {
    * task role may create and end video meetings and the app is told which region to use (CHIME_REGION).
    */
   enableVideo: boolean
+  /**
+   * Claude on Amazon Bedrock (under the account's BAA). Off until chosen on purpose, and only after the account's Bedrock
+   * data retention is `none` (docs/psycrm/INFRA_AWS.md): when on, the task role may call that one model and the app turns
+   * on the `ai_bedrock` integration.
+   */
+  enableAi: boolean
+  /** The model the task role may call, as a US inference profile id. Must match the app's BEDROCK_MODEL. */
+  aiModel: string
 }
 
 const str = (app: App, k: string): string | undefined => {
@@ -72,6 +80,8 @@ export function readSettings(app: App): Settings {
     sesFromAddress: str(app, 'sesFromAddress'),
     sesConfigurationSet: str(app, 'sesConfigurationSet'),
     enableVideo: bool(app, 'enableVideo', false),
+    enableAi: bool(app, 'enableAi', false),
+    aiModel: str(app, 'aiModel') ?? 'us.anthropic.claude-sonnet-5-6',
   }
 }
 
