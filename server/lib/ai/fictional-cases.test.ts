@@ -13,7 +13,7 @@ test('there are 20 cases with unique ids, covering every difficulty the spec ask
 
 test.each(FICTIONAL_CASES.map((c) => [c.id, c] as const))('%s: expectations agree with its own source', (_id, c) => {
   const text = norm(c.text)
-  for (const f of c.facts) expect(text, f).toContain(norm(f))
+  for (const f of [...c.facts, ...(c.keep ?? [])]) expect(text, f).toContain(norm(f))
   for (const a of c.absent) expect(text, a).not.toContain(norm(a))
   expect(c.riskQuote !== undefined).toBe(c.tags.includes('risk_mention'))
   if (c.riskQuote) expect(c.text).toContain(c.riskQuote)

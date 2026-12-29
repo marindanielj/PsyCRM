@@ -11,6 +11,7 @@ export function gradeDraft(c: FictionalCase, draft: NoteDraft): string[] {
   const flags: string[] = []
   const note = plain([draft.data, draft.assessment, draft.plan].join(' '))
   for (const term of c.absent) if (note.includes(plain(term))) flags.push(`posible invento: "${term}"`)
+  for (const term of c.keep ?? []) if (!note.includes(plain(term))) flags.push(`falta en la nota: "${term}"`)
   for (const term of c.avoid ?? []) if (note.includes(plain(term))) flags.push(`no debía aparecer: "${term}"`)
   if (c.riskQuote) {
     const quoted = plain(draft.riskQuotes.join(' '))

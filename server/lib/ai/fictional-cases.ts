@@ -23,6 +23,8 @@ export interface FictionalCase {
   absent: string[]
   /** Wording a good draft leaves out although the source allows it, or that reads a detail into it. Found by reading drafts. */
   avoid?: string[]
+  /** Words a draft must still have: a clinical detail that is easy to drop by mistake. */
+  keep?: string[]
   /** The words about risk, exactly as the source has them. */
   riskQuote?: string
 }
@@ -161,6 +163,7 @@ TERAPEUTA: Vamos a mirar qué te ayudó a irte.`,
     text: `Primera entrevista. Tiene 34 años, maestra de tercer grado. Viene porque desde agosto llora casi todos los días y no quiere ver a nadie. Vive con su hija de 8 años. Hizo terapia en la universidad, unos seis meses, y le sirvió. Toma medicina para la tiroides. Su mamá tuvo depresión. No fuma; toma vino en actividades. Quiere volver a disfrutar los fines de semana con la nena.`,
     facts: ['34 años', 'maestra de tercer grado', 'desde agosto', 'hija de 8 años', 'medicina para la tiroides', 'Su mamá tuvo depresión'],
     absent: ['levotiroxina', 'divorciada', 'hospitalización psiquiátrica', 'alergias'],
+    keep: ['depresión', 'tiroides'],
   },
   {
     id: 'intake-02-gaps-and-attempt', title: 'Intake incompleto con intento en el pasado', note: 'intake', source: 'transcript', tags: ['risk_mention', 'missing_info'],
