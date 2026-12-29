@@ -46,7 +46,7 @@ Nada de esto se ha probado contra AWS: el entorno de desarrollo no tiene acceso 
    ```bash
    aws ecs run-task --cluster psycrm --launch-type FARGATE --task-definition psycrm-app \
      --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SG],assignPublicIp=ENABLED}" \
-     --overrides '{"containerOverrides":[{"name":"app","command":["npm","run","ai:check","--","<slug de la práctica>"]}]}'
+     --overrides '{"containerOverrides":[{"name":"app","command":["npm","run","ai:check"]}]}'
    ```
    El registro debe decir `ai-check ok: us.anthropic.claude-sonnet-5-6, retention none, …` y la página de auditoría debe mostrar "AI connection tested with an invented session". Con eso la fase 0 está lista.
 
