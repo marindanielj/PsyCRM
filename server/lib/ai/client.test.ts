@@ -2,7 +2,9 @@ import type { Message, MessageCreateParamsNonStreaming } from '@anthropic-ai/sdk
 import { APIError } from '@anthropic-ai/sdk'
 import { z } from 'zod'
 import { loadConfig } from '../config'
+import type { ConverseCommandInput, ConverseCommandOutput } from '@aws-sdk/client-bedrock-runtime'
 import { AiError, bedrockAi } from './client'
+import { converseSend } from './converse'
 import { DEFAULT_AI_MODEL, modelFor, modelProblem, parseTaskModels } from './models'
 
 const schema = z.object({ facts: z.array(z.string()) })
@@ -102,4 +104,29 @@ test('the server refuses to start with a forbidden model, an unknown task, or no
   expect(() => loadConfig({ ...on, BEDROCK_REGION: 'eu-west-1' })).toThrow(/BEDROCK_REGION/)
   expect(() => loadConfig({ ...on, BEDROCK_MODEL: 'us.anthropic.claude-opus-5-6' })).toThrow(/human review/)
   expect(() => loadConfig({ ...on, BEDROCK_TASK_MODELS: 'nota=us.anthropic.x' })).toThrow(/unknown AI task/)
+})
+
+test('Amazon Ergo goes through Converse with the same schema, and a filtered answer counts as a refusal', async () => {
+  const inputs: ConverseCommandInput[] = []
+  let stop = 'end_turn'
+  const converse = converseSend('us-east-1', async (input) => {
+    inputs.push(input)
+    return { stopReason: stop, output: { message: { role: 'assistant', content: [{ reasoningContent: { reasoningText: { text: 'x' } } }, { text: '{"facts":["a"]}' }] } }, usage: { inputTokens: 3, outputTokens: 2 } } as ConverseCommandOutput
+  })
+  const ai = bedrockAi({ region: 'us-east-1', models: { fallback: 'us.amazon.ergo-1.0', byTask: {} }, send: converse, readRetention: async () => 'none' })
+  const ask = () => ai.generate({ task: 'note_draft', system: 's', content: 'c', schema })
+
+  await expect(ask()).resolves.toMatchObject({ output: { facts: ['a'] }, inputTokens: 3, outputTokens: 2 })
+  expect(inputs[0]).toMatchObject({ modelId: 'us.amazon.ergo-1.0', system: [{ text: 's' }], messages: [{ role: 'user', content: [{ text: 'c' }] }] })
+  expect(JSON.parse(inputs[0]!.outputConfig!.textFormat!.structure!.jsonSchema!.schema!)).toMatchObject({ type: 'object', additionalProperties: false })
+
+  stop = 'content_filtered'
+  expect((await failure(ask())).code).toBe('refused')
+})
+
+test('only Claude and Ergo, through a US profile, may see clinical text', () => {
+  expect(modelProblem('us.amazon.ergo-1.0')).toBeNull()
+  expect(modelProblem('amazon.ergo-1.0')).not.toBeNull()
+  expect(modelProblem('global.amazon.ergo-1.0')).not.toBeNull()
+  expect(modelProblem('us.meta.llama')).not.toBeNull()
 })

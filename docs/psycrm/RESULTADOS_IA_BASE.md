@@ -50,5 +50,15 @@ Nada de esto se ha probado contra AWS: el entorno de desarrollo no tiene acceso 
    ```
    El registro debe decir `ai-check ok: us.anthropic.claude-sonnet-5-6, retention none, …` y la página de auditoría debe mostrar "AI connection tested with an invented session". Con eso la fase 0 está lista.
 
+### Amazon Ergo mientras Sonnet 5.6 no esté disponible (29 dic 2026)
+La cuenta no tiene acceso a Sonnet 5.6 (caso abierto con soporte). El código acepta también Amazon Ergo (`us.amazon.ergo-1.0`, por la API Converse; cero retención según su [ficha](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html)). No es el modelo por defecto: se decide después de leer los borradores de los casos ficticios.
+
+En CloudShell de `psycrm-prod`, desde el código de la rama (no hace falta desplegar nada):
+```bash
+npm ci --legacy-peer-deps --no-audit --no-fund
+npm run ai:eval -- us.amazon.ergo-1.0   # escribe ai-eval-us-amazon-ergo-1-0.md
+```
+Las alertas automáticas solo señalan dónde mirar; que no haya inventos se comprueba leyendo.
+
 ## 4. Decisiones que cambian documentos anteriores
 - **D-36** ("la IA nunca toca dinero") cambia: podrá crear cargos y enviar facturas y recibos, siempre con confirmación; nunca anular ni reembolsar. Falta anotarlo en `DECISIONS_ACTIVE.md`, que no está en este repositorio. En el código, la prohibición sigue vigente hasta la fase 3.

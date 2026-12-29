@@ -17,7 +17,7 @@ const NEEDS_REVIEW = /claude-(opus-5-6|fable)/
 export function modelProblem(id: string): string | null {
   if (NEEDS_REVIEW.test(id)) return 'requires data retention and possible human review on Bedrock, which is not allowed for clinical data'
   // `us.` keeps the request inside US regions; `global.` can leave them, and other ids are served by another endpoint.
-  if (!id.startsWith('us.anthropic.')) return 'must be a US inference profile id (us.anthropic.…)'
+  if (!/^us\.(anthropic\.|amazon\.ergo-)/.test(id)) return 'must be a US inference profile id of Claude or Amazon Ergo (us.anthropic.claude-…, us.amazon.ergo-…)'
   return null
 }
 

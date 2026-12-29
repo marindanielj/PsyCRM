@@ -61,7 +61,7 @@ export class AppStack extends Construct {
     }
 
     if (settings.enableAi) {
-      if (!settings.aiModel.startsWith('us.anthropic.')) throw new Error('aiModel must be a US inference profile (us.anthropic.…): it keeps clinical text inside US regions')
+      if (!/^us\.(anthropic\.|amazon\.ergo-)/.test(settings.aiModel)) throw new Error('aiModel must be a US inference profile (us.anthropic.claude-… or us.amazon.ergo-…): it keeps clinical text inside US regions')
       const profile = `arn:${Aws.PARTITION}:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/${settings.aiModel}`
       // One model, through its US profile. The profile hands the request to the model in whichever US region has room, so the
       // model itself is allowed in us-*, but only when the call comes through that profile.

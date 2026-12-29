@@ -318,7 +318,13 @@ describe('public service with AI switched on (-c enableAi=true)', () => {
     expect(env).toMatchObject({ ENABLED_INTEGRATIONS: 'calendar_sync,ai_bedrock', BEDROCK_REGION: 'us-east-1', BEDROCK_MODEL: 'us.anthropic.claude-sonnet-5-6' })
   })
 
+  it('accepts Amazon Ergo through its US profile', () => {
+    const ergo = JSON.stringify(build({ ...WITH_DOMAIN, enableAi: 'true', aiModel: 'us.amazon.ergo-1.0' }).findResources('AWS::IAM::Policy'))
+    expect(ergo).toContain('inference-profile/us.amazon.ergo-1.0')
+    expect(ergo).toContain('foundation-model/amazon.ergo-1.0*')
+  })
+
   it('refuses a model outside the US profile', () => {
-    expect(() => build({ ...WITH_DOMAIN, enableAi: 'true', aiModel: 'global.anthropic.claude-sonnet-5-6' })).toThrow(/US inference profile/)
+    expect(() => build({ ...WITH_DOMAIN, enableAi: 'true', aiModel: 'global.amazon.ergo-1.0' })).toThrow(/US inference profile/)
   })
 })

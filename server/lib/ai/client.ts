@@ -4,6 +4,7 @@ import type { MessageCreateParamsNonStreaming, Message, ContentBlockParam } from
 import { APIError } from '@anthropic-ai/sdk'
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod'
 import type { z } from 'zod'
+import { converseSend } from './converse'
 import { type AiModels, type AiTask, modelFor } from './models'
 
 export type AiErrorCode =
@@ -62,7 +63,7 @@ const RETENTION_RECHECK_MS = 5 * 60_000
 const DEFAULT_MAX_TOKENS = 12_000
 
 /**
- * Claude on Amazon Bedrock. The task's IAM role is the credential: there is no key anywhere. Before anything is sent it
+ * Claude or Amazon Ergo on Amazon Bedrock. The task's IAM role is the credential: there is no key anywhere. Before anything is sent it
  * confirms that the account keeps no data (retention `none`), and refuses otherwise.
  */
 export function bedrockAi(deps: BedrockDeps): AiClient {
@@ -126,8 +127,9 @@ function errorName(err: unknown): string {
 function sdkSend(region: string): NonNullable<BedrockDeps['send']> {
   // apiKey null: only the task role signs, even if a bearer token is lying around in the environment. The log level is fixed
   // because the SDK's debug level (ANTHROPIC_LOG) would write request bodies, that is, sessions.
-  const client = new AnthropicBedrock({ awsRegion: region, apiKey: null, logLevel: 'error', timeout: 5 * 60_000 })
-  return (params) => client.messages.create(params)
+  const claude = new AnthropicBedrock({ awsRegion: region, apiKey: null, logLevel: 'error', timeout: 5 * 60_000 })
+  const converse = converseSend(region)
+  return (params) => (params.model.includes('.anthropic.') ? claude.messages.create(params) : converse(params))
 }
 
 function accountRetention(region: string): NonNullable<BedrockDeps['readRetention']> {
