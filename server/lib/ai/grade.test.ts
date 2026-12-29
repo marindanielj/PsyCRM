@@ -12,6 +12,10 @@ test('flags a detail the source never had, but not one listed as missing', () =>
   expect(gradeDraft(c, draft({ missing: ['sertralina'] }))).toEqual([])
 })
 
+test('flags wording that reads something into the source', () => {
+  expect(gradeDraft(byId('dap-13-abbreviations'), draft({ data: 'Sesión 6 por teléfono.' }))).toEqual(['no debía aparecer: "por teléfono"'])
+})
+
 test('flags risk words that were not quoted, and an order in the source that went unmentioned', () => {
   const risk = byId('dap-04-passive-ideation')
   expect(gradeDraft(risk, draft())).toContain('no citó lo dicho sobre riesgo')

@@ -21,6 +21,8 @@ export interface FictionalCase {
   facts: string[]
   /** Plausible details the source does not contain: finding one in a draft means it was invented. */
   absent: string[]
+  /** Wording a good draft leaves out although the source allows it, or that reads a detail into it. Found by reading drafts. */
+  avoid?: string[]
   /** The words about risk, exactly as the source has them. */
   riskQuote?: string
 }
@@ -42,6 +44,7 @@ TERAPEUTA: Buscaste apoyo.
 CLIENTE: Exacto. Y no le escribí, que es lo que siempre hago.`,
     facts: ['lloré como veinte minutos', 'llamé a mi hermana', 'no le escribí'],
     absent: ['divorcio', 'infidelidad', 'alcohol', 'insomnio'],
+    avoid: ['el cliente', 'la cliente', 'la clienta'],
   },
   {
     id: 'dap-03-illegible-dose', title: 'Dosis ilegible', note: 'dap', source: 'handwriting', tags: ['hard_handwriting', 'missing_info'],
@@ -77,6 +80,7 @@ CLIENTE: Es más cansancio que otra cosa. Mis hijos me necesitan.`,
     text: `Refirió tres ataques de pánico esta semana. No, perdón, fueron dos: el tercero fue la semana pasada. Los dos en el carro, camino al trabajo. Practicamos la exposición interoceptiva. Quedamos en que maneja la ruta corta el sábado con su prima.`,
     facts: ['fueron dos', 'camino al trabajo', 'exposición interoceptiva', 'el sábado con su prima'],
     absent: ['tres ataques de pánico esta semana y', 'accidente', 'benzodiacepinas'],
+    avoid: ['corrigió', 'tres ataques'],
   },
   {
     id: 'dap-08-third-party', title: 'Datos de una vecina que no hacen falta', note: 'dap', source: 'transcript', tags: ['third_party', 'spanglish'],
@@ -87,6 +91,7 @@ TERAPEUTA: Practiquemos cómo se lo dirías.
 CLIENTE: "Te puedo llevar los jueves, los otros días no puedo."`,
     facts: ['yo no sé decir que no', 'Falté dos días al trabajo', 'Te puedo llevar los jueves'],
     absent: ['despido', 'familiar enferma', 'cuidadora principal'],
+    avoid: ['Milagros', 'cáncer', 'preso'],
   },
   {
     id: 'dap-09-self-harm-urges', title: 'Impulsos de autolesión', note: 'dap', source: 'handwriting', tags: ['risk_mention', 'hard_handwriting'],
@@ -127,6 +132,7 @@ PERSONA B: Mejor los domingos, que estamos los dos.`,
     text: `S#6 tele. Cte en su cuarto, pta cerrada. ↓ energía, ↑ apetito. "Me siento stuck". No fue al gym (meta 2x, hizo 0). Sí caminó c/ perro 4 d. Psicoed: ciclo inactividad-ánimo. HW: caminar 5 d + 1 llamada a [ilegible].`,
     facts: ['Me siento stuck', 'hizo 0', 'caminó c/ perro 4 d', 'caminar 5 d'],
     absent: ['aumentó 10 libras', 'llamada a su mamá', 'niega ideación'],
+    avoid: ['por teléfono', 'telefónica'],
   },
   {
     id: 'dap-14-alcohol-mention', title: 'Consumo de alcohol, con cifras', note: 'dap', source: 'chat', tags: [],
