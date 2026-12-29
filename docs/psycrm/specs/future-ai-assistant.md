@@ -149,7 +149,7 @@ La interfaz sigue en inglés, como el resto. El asistente contesta en el idioma 
 | Fase | Contenido | Se considera lista cuando |
 |---|---|---|
 | **0. Base** | Bedrock con retención `none`, servicios compartidos, auditoría, tablas, casos de prueba ficticios | Una llamada funciona en producción sin datos reales y queda auditada |
-| **1. Notas** | Borrador DAP e intake desde texto escrito o archivo; vista de fuente y borrador | Cero datos inventados y riesgo siempre vacío en los casos de prueba; ella prefiere corregir el borrador a escribir desde cero |
+| **1. Notas** (construida el 29 dic: [`RESULTADOS_IA_NOTAS.md`](../RESULTADOS_IA_NOTAS.md)) | Borrador DAP e intake desde texto escrito o archivo; vista de fuente y borrador | Cero datos inventados y riesgo siempre vacío en los casos de prueba; ella prefiere corregir el borrador a escribir desde cero |
 | **2. Voz** | Dictado para presenciales; después, transcripción en vivo de la teleconsulta (B12) con consentimiento | Probada con sesiones inventadas y *spanglish*; sin consentimiento no se puede transcribir |
 | **3. Consultas** | Panel lateral, solo lectura, con enlaces | Cada afirmación enlaza a su registro; "no aparece" cuando no hay dato |
 | **4. Gestiones** | Citas, tareas, cargos, facturas y envíos, con tarjetas. En paralelo, sin IA: recordatorios (A1) | Ninguna escritura sin confirmación; todo auditado |

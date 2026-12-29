@@ -183,6 +183,19 @@ export interface SessionNoteSummary {
   lock: NoteLock
 }
 
+/** What every AI draft says about the text it was drafted from. */
+export interface AiDraft {
+  missing: string[]
+  riskQuotes: string[]
+  warnings: string[]
+}
+/** `draft` also carries the proposed sections: the four DAP fields, or the intake form's groups. */
+export interface AiDraftResult {
+  format: 'dap' | 'intake'
+  draft: AiDraft & Record<string, unknown>
+  sourceId: string
+}
+
 export interface NoteAddendum {
   id: string
   note_id: string
@@ -2743,6 +2756,12 @@ export const api = {
       req<{ sessions: SessionWithoutNote[] }>(`/loc/${loc}/session-notes/without-note${qs({ days })}`),
     elevatedRisk: (loc: string) => req<{ elevated: ElevatedRiskClient[] }>(`/loc/${loc}/session-notes/risk/summary`),
     lockingSoon: (loc: string, hours = 24) => req<{ notes: SessionNoteSummary[] }>(`/loc/${loc}/session-notes/locking-soon${qs({ hours })}`),
+    /** Whether "Draft with AI" is switched on for this installation. */
+    aiStatus: (loc: string) => req<{ available: boolean }>(`/loc/${loc}/session-notes/ai`),
+    /** The text a draft note was drafted from (erased when it is signed). */
+    aiSources: (loc: string, id: string) => req<{ sources: { id: string; kind: string; createdAt: string; text: string }[] }>(`/loc/${loc}/session-notes/${id}/ai-sources`),
+    /** A proposal for a draft note; the note itself is not changed. */
+    aiDraft: (loc: string, id: string, source: string) => req<AiDraftResult>(`/loc/${loc}/session-notes/${id}/ai-draft`, { method: 'POST', body: JSON.stringify({ source }) }),
     /** The client's intake status; with `withAnswers`, also their admission questionnaire answers (an audited access). */
     intake: (loc: string, contactId: string, withAnswers = false) =>
       req<{ intake: IntakeStatus; clientAnswers?: IntakeClientAnswers | null }>(`/loc/${loc}/session-notes/intake${qs({ contactId, withAnswers: withAnswers ? 'true' : undefined })}`),

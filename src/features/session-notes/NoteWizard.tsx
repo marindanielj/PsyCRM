@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeft, Check, ChevronLeft, ChevronRight, Loader2, Lock } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, ChevronLeft, ChevronRight, Loader2, Lock, Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Button } from '../../components/ui/button'
@@ -9,6 +9,7 @@ import {
 import { cn } from '../../lib/utils'
 import { useAuth } from '../../state/auth'
 import { useTenant } from '../../state/location'
+import { AiDraftPanel } from './AiDraftPanel'
 import { LockBadge } from './LockBadge'
 import { intakeDataFromForm } from './intake-report-model'
 import { type NoteForm, changedInput, emptyForm, formFromNote, formToInput, formatLockRemaining, reviewChecklist, riskStatus, todayInPractice, usesIntakeForm } from './note-utils'
@@ -244,6 +245,20 @@ function Wizard({ loc, contactId, loaded, initialAppointmentId, requestedType }:
   }, [])
   const liveLock: NoteLock | null = lock ? { ...lock, msRemaining: lock.msRemaining === null ? null : Math.max(0, lock.msRemaining - (savedAt ? Date.now() - savedAt : 0)) } : null
 
+  // ---- AI drafts (only where the installation has them, and only before signing) -------
+  const [aiAvailable, setAiAvailable] = useState(false)
+  const [aiNoteId, setAiNoteId] = useState<string | null>(null)
+  useEffect(() => {
+    api.sessionNotes
+      .aiStatus(loc)
+      .then((r) => setAiAvailable(r.available === true))
+      .catch(() => undefined)
+  }, [loc])
+  // The draft hangs from a saved note: save first.
+  const openAi = async () => {
+    if (await save({ autosave: false })) setAiNoteId(noteIdRef.current)
+  }
+
   // ---- moving around -----------------------------------------------------------------
   const goTo = async (next: number) => {
     if (next > riskStep) setShowErrors(true)
@@ -326,6 +341,11 @@ function Wizard({ loc, contactId, loaded, initialAppointmentId, requestedType }:
           <h1 className="text-lg font-semibold text-slate-900">{existing ? t.editTitle : t.newTitle}</h1>
           {signed ? <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">{t.signed}</span> : <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-medium text-slate-700">{t.draft}</span>}
           {liveLock ? <LockBadge lock={liveLock} /> : <span className="text-xs text-slate-500">{t.windowHint}</span>}
+          {aiAvailable && !signed && !readOnly ? (
+            <Button type="button" variant="outline" className="ml-auto" disabled={saveState === 'saving'} onClick={() => void openAi()}>
+              <Sparkles className="h-4 w-4" /> {intakeMode ? 'Borrador con IA' : 'Draft with AI'}
+            </Button>
+          ) : null}
         </header>
 
         {/* Stepper */}
@@ -430,6 +450,8 @@ function Wizard({ loc, contactId, loaded, initialAppointmentId, requestedType }:
           </div>
         </div>
       </div>
+
+      {aiNoteId ? <AiDraftPanel loc={loc} noteId={aiNoteId} lang={intakeMode ? 'es' : 'en'} form={form} patch={patch} onClose={() => setAiNoteId(null)} /> : null}
 
       {confirmOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-labelledby="sign-title">

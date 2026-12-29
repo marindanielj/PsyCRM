@@ -25,8 +25,8 @@ export const INTEGRATIONS = {
     vendor: 'Anthropic (and the text gateway)',
   },
   ai_bedrock: {
-    label: 'Claude on Amazon Bedrock',
-    mounts: 'nothing yet: it allows `npm run ai:check` to call the model with an invented session (note drafts come next). It never turns on what `ai` does',
+    label: 'AI note drafts (Amazon Bedrock)',
+    mounts: '"Draft with AI" on session notes (POST /api/loc/:loc/session-notes/:id/ai-draft) and `npm run ai:check`. It never turns on what `ai` does',
     vendor: 'AWS (under the BAA already signed), only with the account\'s Bedrock data retention set to `none`',
   },
   public_pages: {

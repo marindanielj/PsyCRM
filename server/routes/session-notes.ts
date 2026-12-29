@@ -4,9 +4,13 @@ import { z } from 'zod'
 import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
+import { AiError, type AiClient } from '../lib/ai/client'
+import { NOTE_PROMPT_VERSION, draftNote, draftSections } from '../lib/ai/note-draft'
 import { todayIn } from '../lib/age'
 import { clientIp } from '../lib/client-ip'
+import { isIntakeForm } from '../lib/intake-form'
 import { addendumSchema, createNoteSchema, deleteNoteSchema, patchNoteSchema } from '../lib/session-note-schema'
+import { AiDraftsRepo, AiSourcesRepo, type Provenance } from '../repos/ai-repo'
 import { type NoteActor, type NoteError, SessionNotesRepo } from '../repos/session-notes-repo'
 
 const listQuery = z.object({
@@ -16,6 +20,12 @@ const listQuery = z.object({
 const lockingQuery = z.object({ hours: z.coerce.number().int().min(1).max(72).optional() })
 const missingQuery = z.object({ days: z.coerce.number().int().min(1).max(30).optional() })
 const latestRiskQuery = z.object({ contactId: z.string().min(1).max(64) })
+
+/** A 50-minute session is about 60 000 characters; this leaves room for a long one. */
+const draftBody = z.object({ source: z.string().trim().min(1).max(200_000), kind: z.enum(['chat', 'file', 'transcript']).default('chat') }).strict()
+
+/** What the editor is told when no draft came out. Codes only: the reason can quote the session. */
+const AI_STATUS = { retention_not_none: 503, unavailable: 503, refused: 422, incomplete: 502, invalid_output: 502 } as const
 
 /** Honest HTTP answers for every way a note operation can be refused. */
 function refuse(c: Context<AppEnv>, r: NoteError) {
@@ -75,6 +85,8 @@ export function sessionNotesRoute(deps: {
   db: Database
   /** Fired after a note is signed so live workflows can react (day 7). */
   dispatch?: WorkflowDispatch
+  /** Present only when the `ai_bedrock` integration is on; without it there are no drafts. */
+  ai?: AiClient
   /** Injectable "today" (YYYY-MM-DD, practice time) for the not-in-the-future check. */
   today?: () => string
 }): Hono<AppEnv> {
@@ -116,6 +128,62 @@ export function sessionNotesRoute(deps: {
 
   app.get('/locking-soon', zValidator('query', lockingQuery), async (c) => {
     return c.json({ notes: await repo(c).lockingSoon(c.req.valid('query').hours ?? 24) })
+  })
+
+  // ---- AI drafts --------------------------------------------------------------------
+  // Whether the "Draft with AI" button is shown.
+  app.get('/ai', (c) => c.json({ available: deps.ai !== undefined }))
+
+  // What a draft note was drafted from, to read next to it. Reading it is reading clinical text: audited.
+  app.get('/:id/ai-sources', async (c) => {
+    const id = c.req.param('id')
+    const note = await repo(c).get(id)
+    if (!note || note.deleted_at) return c.json({ error: 'not found' }, 404)
+    const sources = new AiSourcesRepo(deps.db, c.get('locationId'))
+    const list = (await sources.list(id)).filter((s) => s.content_type === 'text/plain')
+    if (list.length > 0) await repo(c).recordAccess(id, 'note.viewed', actor(c), { part: 'ai_source' })
+    const out = []
+    for (const s of list) {
+      const content = await sources.read(s.id)
+      if (content) out.push({ id: s.id, kind: s.kind, createdAt: s.created_at, text: content.data.toString('utf8') })
+    }
+    return c.json({ sources: out })
+  })
+
+  // Draft a note from what she wrote or pasted. The note itself is NOT changed: the draft is returned for her to take from.
+  app.post('/:id/ai-draft', zValidator('json', draftBody), async (c) => {
+    if (!deps.ai) return c.json({ error: 'not found' }, 404)
+    const id = c.req.param('id')
+    const note = await repo(c).get(id)
+    if (!note || note.deleted_at) return c.json({ error: 'not found' }, 404)
+    if (note.status !== 'draft') return c.json({ error: 'note_not_draft' }, 409)
+    const { source, kind } = c.req.valid('json')
+    const ctx = { actor: { type: 'operator' as const, id: c.get('operatorId') }, ip: actor(c).ip, userAgent: actor(c).userAgent }
+
+    // Kept first, so nothing she wrote is lost if the model fails; erased when she signs.
+    const saved = await new AiSourcesRepo(deps.db, c.get('locationId')).add({ noteId: id, kind, type: 'text/plain', data: Buffer.from(source, 'utf8') }, c.get('operatorId'), ctx)
+    if (!saved.ok) return c.json({ error: saved.error }, saved.error === 'note_not_draft' ? 409 : 422)
+
+    const format = isIntakeForm(note) ? ('intake' as const) : ('dap' as const)
+    let reply
+    try {
+      reply = await draftNote(deps.ai, { kind: format, source })
+    } catch (err) {
+      if (!(err instanceof AiError)) throw err
+      return c.json({ error: `ai_${err.code}` }, AI_STATUS[err.code])
+    }
+
+    const sections = draftSections(reply.output)
+    const from = (filled: boolean) => ({ basis: filled ? ('source' as const) : ('missing' as const), sourceIds: filled ? [saved.source.id] : [] })
+    const provenance: Provenance = format === 'intake'
+      ? { intake: from(sections.some(([, text]) => text.trim() !== '')) }
+      : Object.fromEntries(sections.map(([key, text]) => [key, from(text.trim() !== '')]))
+    await new AiDraftsRepo(deps.db, c.get('locationId')).record(
+      { noteId: id, model: reply.model, promptVersion: NOTE_PROMPT_VERSION, provenance, inputTokens: reply.inputTokens, outputTokens: reply.outputTokens },
+      c.get('operatorId'),
+      ctx,
+    )
+    return c.json({ format, draft: reply.output, sourceId: saved.source.id })
   })
 
   app.post('/', zValidator('json', createNoteSchema), async (c) => {
