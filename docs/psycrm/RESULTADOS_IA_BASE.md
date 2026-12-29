@@ -30,6 +30,9 @@ Nada de esto se ha probado contra AWS: el entorno de desarrollo no tiene acceso 
 - **Letra a mano de verdad.** Los casos traen el texto ya transcrito, con `[ilegible]`. Para la fase 1 hacen falta fotos de esas sesiones inventadas copiadas a mano.
 
 ## 3. Cómo encenderla
+**Con qué acceso:** IAM Identity Center, usuario `daniel`, conjunto `PsycrmAdmin`, cuenta `psycrm-prod`, región `us-east-1`. Comprobar antes con `aws sts get-caller-identity`. La política de la organización (paso 2) se crea en la **cuenta administradora**, donde `PsycrmAdmin` no está asignado. (`psycrm_admin` es otra cosa: el usuario maestro de la base de datos.)
+
+**El orden importa:** el código nuevo tiene que estar desplegado **antes** de `cdk deploy -c enableAi=true`. La imagen anterior no conoce `ai_bedrock` y no arrancaría.
 1. **Retención `none`** en la cuenta de producción (Bedrock no la muestra en la consola):
    ```bash
    aws bedrock put-account-data-retention --mode none --region us-east-1
@@ -37,8 +40,8 @@ Nada de esto se ha probado contra AWS: el entorno de desarrollo no tiene acceso 
    ```
 2. **Protegerla** con una política de la organización, para que nadie pueda cambiarla. AWS publica el ejemplo exacto ("Example SCP to require zero data retention") en la [página de retención](https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html).
 3. **Acceso al modelo**: confirmar que la cuenta puede usar Claude Sonnet 5.6 en `us-east-1`. La primera vez, Anthropic puede pedir un formulario de uso.
-4. **Migrar** (4 tablas nuevas) y desplegar la imagen, como en [`OPERACIONES.md`](OPERACIONES.md) §2.
-5. `cdk deploy` con `-c enableAi=true`, junto con los demás `-c` de siempre.
+4. **Desplegar el código:** fusionar la rama en `main`. El workflow construye la imagen, migra (4 tablas nuevas) y actualiza el servicio. Anotar el SHA del commit: es la etiqueta de la imagen.
+5. `cdk deploy` desde ese mismo código, con `-c enableAi=true`, `-c imageTag=<SHA nuevo>` y **todos** los `-c` de siempre (`desiredCount=1`, `enableVideo=true`, dominio y certificado…). El que falte se revierte.
 6. **Probar** con una sesión inventada:
    ```bash
    aws ecs run-task --cluster psycrm --launch-type FARGATE --task-definition psycrm-app \
