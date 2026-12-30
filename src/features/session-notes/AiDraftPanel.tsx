@@ -10,12 +10,12 @@ import { DictateButton } from './DictateButton'
 const UI = {
   en: {
     title: 'Draft with AI', close: 'Close', what: 'What happened in the session?', next: 'Ask for a change…', hello: 'Tell me what happened in the session, typing or dictating. I draft; you decide what goes into the note.',
-    attach: 'Attach a text file (.txt, .vtt)', remove: 'Remove', send: 'Send', drafting: 'Drafting… this can take a minute', again: 'Draft again', use: 'Use', append: 'Add below', used: 'Added', draft: 'Draft', there: 'The draft is on the right.', older: 'An earlier draft.',
+    attach: 'Attach a text file (.txt, .vtt)', remove: 'Remove', send: 'Send', drafting: 'Drafting… this can take a minute', again: 'Draft again', use: 'Use', append: 'Add below', used: 'Added',
     missing: 'Not in your text', risk: 'Said about risk — you assess it; the AI leaves it blank', warnings: 'Check these', erased: 'You review everything. The text is erased when you sign the note.', empty: 'Nothing to draft from this text.',
   },
   es: {
     title: 'Borrador con IA', close: 'Cerrar', what: '¿Qué pasó en la entrevista?', next: 'Pida un cambio…', hello: 'Cuénteme qué pasó en la entrevista, escribiendo o dictando. Yo redacto; usted decide qué entra a la nota.',
-    attach: 'Adjuntar un archivo de texto (.txt, .vtt)', remove: 'Quitar', send: 'Enviar', drafting: 'Redactando… puede tardar un minuto', again: 'Redactar de nuevo', use: 'Usar', append: 'Añadir debajo', used: 'Añadido', draft: 'Borrador', there: 'El borrador está a la derecha.', older: 'Un borrador anterior.',
+    attach: 'Adjuntar un archivo de texto (.txt, .vtt)', remove: 'Quitar', send: 'Enviar', drafting: 'Redactando… puede tardar un minuto', again: 'Redactar de nuevo', use: 'Usar', append: 'Añadir debajo', used: 'Añadido',
     missing: 'No está en su texto', risk: 'Dicho sobre riesgo — lo evalúa usted; la IA lo deja en blanco', warnings: 'Revise esto', erased: 'Usted lo revisa todo. El texto se borra al firmar la nota.', empty: 'No hay nada que redactar con este texto.',
   },
 }
@@ -53,7 +53,7 @@ const PROBLEMS: Record<string, string> = {
  * the ones after it say how she wants it. The draft answers below. She takes what she wants one section at a time: there is
  * no "accept all", and what she already wrote is never replaced.
  */
-export function AiDraftPanel({ loc, noteId, canDictate, lang, form, patch, onClose }: { loc: string; noteId: string; canDictate: boolean; lang: 'en' | 'es'; form: NoteForm; patch: (p: Partial<NoteForm>) => void; onClose: () => void }) {
+export function AiDraftPanel({ loc, noteId, canDictate, lang, form, patch, onTaken, onClose }: { loc: string; noteId: string; canDictate: boolean; lang: 'en' | 'es'; form: NoteForm; patch: (p: Partial<NoteForm>) => void; onTaken: (s: DraftSection) => void; onClose: () => void }) {
   const t = UI[lang]
   // The conversation, oldest first: what she said and, once it arrives, the draft that answered it.
   const [turns, setTurns] = useState<Turn[]>([])
@@ -130,9 +130,6 @@ export function AiDraftPanel({ loc, noteId, canDictate, lang, form, patch, onClo
 
   const getUrl = (sampleRate: number) => api.sessionNotes.dictation(loc, noteId, sampleRate).then((r) => r.url)
 
-  // The newest draft, shown beside the conversation on a wide screen.
-  const latest = turns.map((turn, i) => ({ result: turn.result, i })).findLast((x) => x.result)
-
   function reply(result: AiDraftResult, turn: number) {
     const about: AiDraft = result.draft
     const sections = draftSections(result)
@@ -155,6 +152,7 @@ export function AiDraftPanel({ loc, noteId, canDictate, lang, form, patch, onClo
                   aria-label={`${sectionText(form, s).trim() ? t.append : t.use}: ${label(s)}`}
                   onClick={() => {
                     patch(applySection(form, s))
+                    onTaken(s)
                     setUsed(new Set([...used, taken]))
                   }}
                 >
@@ -171,8 +169,10 @@ export function AiDraftPanel({ loc, noteId, canDictate, lang, form, patch, onClo
   }
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-slate-900/40" role="dialog" aria-modal="true" aria-labelledby="ai-title">
-      <div className={`${latest ? 'lg:max-w-5xl' : ''} flex h-full w-full max-w-2xl flex-col bg-white shadow-xl`}>
+    <>
+      {/* On a wide screen the note stays usable beside the conversation; on a narrow one the panel covers it. */}
+      <div className="fixed inset-0 z-30 bg-slate-900/40 xl:hidden" aria-hidden="true" />
+      <div className="fixed inset-y-0 right-0 z-40 flex w-full max-w-2xl flex-col border-l border-slate-200 bg-white shadow-xl xl:w-[26rem]" role="dialog" aria-labelledby="ai-title">
         <header className="flex items-center gap-2 border-b border-slate-200 px-5 py-3">
           <Sparkles className="h-4 w-4 text-brand-600" />
           <h2 id="ai-title" className="text-base font-semibold text-slate-900">{t.title}</h2>
@@ -181,8 +181,6 @@ export function AiDraftPanel({ loc, noteId, canDictate, lang, form, patch, onClo
           </Button>
         </header>
 
-        <div className="flex min-h-0 flex-1">
-        <div className={`flex min-w-0 flex-col ${latest ? 'w-full lg:w-[26rem] lg:shrink-0' : 'w-full'}`}>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5" aria-live="polite">
           {!saved && turns.length === 0 ? <p className="pt-10 text-center text-base text-slate-600">{t.hello}</p> : null}
           {saved ? <Said>{saved}</Said> : null}
@@ -194,14 +192,7 @@ export function AiDraftPanel({ loc, noteId, canDictate, lang, form, patch, onClo
           {turns.map((turn, i) => (
             <Fragment key={i}>
               {turn.said ? <Said>{turn.said}</Said> : null}
-              {turn.result ? (
-                <>
-                  <div className="lg:hidden">{reply(turn.result, i)}</div>
-                  <p className="hidden items-center gap-2 text-sm text-slate-600 lg:flex">
-                    <Sparkles className="h-4 w-4 text-brand-600" /> {i === latest?.i ? t.there : t.older}
-                  </p>
-                </>
-              ) : null}
+              {turn.result ? reply(turn.result, i) : null}
             </Fragment>
           ))}
           {busy ? (
@@ -263,16 +254,8 @@ export function AiDraftPanel({ loc, noteId, canDictate, lang, form, patch, onClo
           </div>
           <p className="mt-2 text-center text-xs text-slate-500">{t.erased}</p>
         </div>
-        </div>
-        {latest?.result ? (
-          <aside className="hidden min-w-0 flex-1 overflow-y-auto border-l border-slate-200 bg-slate-50 p-5 lg:block" aria-label={t.draft}>
-            <h3 className="mb-3 text-sm font-semibold text-slate-900">{t.draft}</h3>
-            <div className="rounded-xl bg-white p-4 shadow-sm">{reply(latest.result, latest.i)}</div>
-          </aside>
-        ) : null}
-        </div>
       </div>
-    </div>
+    </>
   )
 }
 

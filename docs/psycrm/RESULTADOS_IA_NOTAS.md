@@ -4,7 +4,7 @@
 En una nota **sin firmar**, el botón **Draft with AI** (en el intake, **Borrador con IA**):
 1. Ella escribe o pega lo que pasó, o añade un archivo `.txt` o `.vtt`.
 2. El modelo devuelve una propuesta: los cuatro campos DAP, o las secciones de su formulario de intake.
-3. La conversación avanza como en un chat. En pantalla ancha el borrador más reciente queda en un panel lateral; en pantalla estrecha, debajo de cada mensaje. Ella toma sección por sección (**Use** / **Add below**). No hay "aceptar todo" y nunca se reemplaza lo que ella escribió.
+3. La conversación avanza como en un chat. En pantalla ancha la nota queda al lado del chat y, al tomar una sección, se abre su paso; en pantalla estrecha el chat cubre la nota. Ella toma sección por sección (**Use** / **Add below**). No hay "aceptar todo" y nunca se reemplaza lo que ella escribió.
 4. Arriba aparecen los avisos y las frases textuales sobre riesgo. Al final, lo que falta.
 
 Riesgo, diagnóstico, examen mental y "Peligrosidad" **no se le piden al modelo**: no tiene dónde escribirlos.

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { AiDraftResult } from '../../src/lib/api'
-import { applySection, draftSections } from '../../src/features/session-notes/ai-draft'
+import { applySection, draftSections, stepOfSection } from '../../src/features/session-notes/ai-draft'
 import { emptyForm } from '../../src/features/session-notes/note-utils'
 
 const about = { missing: [], riskQuotes: [], warnings: [] }
@@ -17,4 +17,8 @@ test('an intake row keeps her checkbox, and only sections with text are offered'
   expect(sections.map((s) => `${s.group}.${s.key}`)).toEqual(['texts.presenting_problem', 'functioning.sleep'])
   const form = emptyForm('2026-11-05', { sessionType: 'intake', intake: { functioning: { sleep: { marked: true, text: '' } } } })
   expect(applySection(form, sections[1]!).intake?.functioning?.sleep).toEqual({ marked: true, text: '4 horas.' })
+})
+
+test('taking a section opens the step that shows it', () => {
+  expect([['dap', 'plan'], ['texts', 'presenting_problem'], ['functioning', 'sleep'], ['texts', 'family_mh_history'], ['texts', 'protective'], ['texts', 'goals_short']].map(([group, key]) => stepOfSection({ group: group as 'dap', key: key!, text: 'x' }))).toEqual([3, 1, 2, 3, 5, 6])
 })

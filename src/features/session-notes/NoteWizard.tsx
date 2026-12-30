@@ -10,6 +10,7 @@ import { cn } from '../../lib/utils'
 import { useAuth } from '../../state/auth'
 import { useTenant } from '../../state/location'
 import { AiDraftPanel } from './AiDraftPanel'
+import { type DraftSection, fieldOfSection, stepOfSection } from './ai-draft'
 import { LockBadge } from './LockBadge'
 import { intakeDataFromForm } from './intake-report-model'
 import { type NoteForm, changedInput, emptyForm, formFromNote, formToInput, formatLockRemaining, reviewChecklist, riskStatus, todayInPractice, usesIntakeForm } from './note-utils'
@@ -263,6 +264,14 @@ function Wizard({ loc, contactId, loaded, initialAppointmentId, requestedType }:
     if (await save({ autosave: false })) setAiNoteId(noteIdRef.current)
   }
 
+  const aiOpen = aiNoteId !== null && !signed && !readOnly
+  // What she takes from the chat shows up in front of her: open its step and bring the field into view.
+  const showTaken = (section: DraftSection) => {
+    setStep(stepOfSection(section))
+    const field = fieldOfSection(section)
+    if (field) window.setTimeout(() => document.getElementById(field)?.scrollIntoView({ block: 'center' }), 50)
+  }
+
   // ---- moving around -----------------------------------------------------------------
   const goTo = async (next: number) => {
     if (next > riskStep) setShowErrors(true)
@@ -336,7 +345,7 @@ function Wizard({ loc, contactId, loaded, initialAppointmentId, requestedType }:
     : saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Not saved' : saveState === 'locked' ? 'Locked' : dirty ? 'Unsaved changes' : savedAt ? `Saved ${secs}s ago` : noteIdRef.current ? 'Saved' : 'Not started'
 
   return (
-    <div className="ol-scroll h-full overflow-y-auto bg-slate-50">
+    <div className={cn('ol-scroll h-full overflow-y-auto bg-slate-50', aiOpen && 'xl:pr-[26rem]')}>
       <div className="mx-auto max-w-5xl px-4 py-5 pb-28">
         <header className="mb-4 flex flex-wrap items-center gap-3">
           <Link to={`/contacts/${contactId}`} className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800">
@@ -427,7 +436,7 @@ function Wizard({ loc, contactId, loaded, initialAppointmentId, requestedType }:
       </div>
 
       {/* Bottom bar */}
-      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white/95 backdrop-blur lg:left-64">
+      <div className={cn('fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white/95 backdrop-blur lg:left-64', aiOpen && 'xl:right-[26rem]')}>
         <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-3">
           <span className={cn('flex items-center gap-1.5 text-xs', saveState === 'error' ? 'text-rose-600' : 'text-slate-500')} aria-live="polite">
             {saveState === 'saving' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : saveState === 'saved' && !dirty ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : null}
@@ -455,7 +464,7 @@ function Wizard({ loc, contactId, loaded, initialAppointmentId, requestedType }:
         </div>
       </div>
 
-      {aiNoteId ? <AiDraftPanel loc={loc} noteId={aiNoteId} canDictate={canDictate} lang={intakeMode ? 'es' : 'en'} form={form} patch={patch} onClose={() => setAiNoteId(null)} /> : null}
+      {aiOpen ? <AiDraftPanel loc={loc} noteId={aiNoteId} canDictate={canDictate} lang={intakeMode ? 'es' : 'en'} form={form} patch={patch} onTaken={showTaken} onClose={() => setAiNoteId(null)} /> : null}
 
       {confirmOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-labelledby="sign-title">

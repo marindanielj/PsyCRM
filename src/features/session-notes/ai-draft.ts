@@ -44,3 +44,18 @@ export function applySection(form: NoteForm, s: DraftSection): Partial<NoteForm>
   const rows = { ...((form.intake[s.group] ?? {}) as Record<string, IntakeRow>), [s.key]: { ...rowOf(form, s.group, s.key), text } }
   return { intake: { ...form.intake, [s.group]: rows } as IntakeForm }
 }
+
+/** The step of the note where a section lives, so that taking it shows it. */
+export function stepOfSection({ group, key }: DraftSection): number {
+  if (group === 'dap') return 3
+  if (group === 'functioning') return 2
+  if (group === 'mh_history' || group === 'personal_history') return 3
+  if (key === 'presenting_problem' || key === 'problem_history') return 1
+  if (key === 'dangerousness' || key === 'protective') return 5
+  if (key === 'goals_short' || key === 'goals_long' || key === 'expectations') return 6
+  return 3
+}
+
+/** The field's element, where it has a known id. */
+export const fieldOfSection = ({ group, key }: DraftSection): string | null =>
+  group === 'dap' ? ({ dataSubjective: 'dap-s', dataObjective: 'dap-o', assessment: 'dap-a', plan: 'dap-p' }[key] ?? null) : group === 'texts' ? `intake-${key}` : null
