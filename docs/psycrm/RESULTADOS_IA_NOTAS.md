@@ -11,7 +11,7 @@ Riesgo, diagnóstico, examen mental y "Peligrosidad" **no se le piden al modelo*
 
 ## 2. Datos
 - El texto de origen se guarda cifrado en la base (`ai_sources`) antes de llamar al modelo, y se borra al firmar la nota o a los 30 días.
-- `ai_drafts` anota modelo, versión de las instrucciones (`note-1`) y de qué fuente salió cada campo. La propuesta en sí no se guarda.
+- `ai_drafts` anota modelo, versión de las instrucciones (`note-2`) y de qué fuente salió cada campo. La propuesta en sí no se guarda.
 - Auditoría: `ai.source_uploaded`, `ai.draft_generated`, `ai.source_deleted`; leer la fuente cuenta como ver la nota. Sin contenido.
 
 ## 3. Cómo se enciende
@@ -20,7 +20,7 @@ Para probarlo en local sin AWS: `DEV_FAKE_AI=1 npm run dev:local` y `npm run dev
 
 ## 4. Verificado y no verificado
 - Verificado: pruebas de la ruta (no toca la nota, borra al firmar, otra práctica no llega), y el flujo en un navegador con un modelo simulado.
-- **Sin verificar:** la forma nueva de la respuesta contra Ergo, sobre todo la del intake, que tiene unos 30 campos. Correr `npm run ai:eval -- us.amazon.ergo-1.0` antes de desplegar.
+- Contra Ergo (30 dic): los 20 casos en las dos formas, sin alertas; al leerlos apareció un sentido invertido y comentarios sobre "la fuente" dentro de la nota. Las instrucciones `note-2` lo corrigen; **esa versión no se ha corrido contra Ergo**.
 
 ## 5. Pendiente
 - Resaltar de qué frase salió cada párrafo.
