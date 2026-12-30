@@ -128,6 +128,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'ai.source_uploaded': 'Source for an AI draft added',
   'ai.source_deleted': 'Source for an AI draft erased',
   'ai.draft_generated': 'Note draft written by AI',
+  'ai.dictation_started': 'Dictation into a note started',
   'ai.research_query': 'Research question asked to the AI',
   'ai.style_updated': 'Writing style rules changed',
   'audit.exported': 'Audit log exported',

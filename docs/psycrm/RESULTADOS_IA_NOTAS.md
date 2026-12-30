@@ -11,7 +11,7 @@ Riesgo, diagnóstico, examen mental y "Peligrosidad" **no se le piden al modelo*
 
 ## 2. Datos
 - El texto de origen se guarda cifrado en la base (`ai_sources`) antes de llamar al modelo, y se borra al firmar la nota o a los 30 días.
-- `ai_drafts` anota modelo, versión de las instrucciones (`note-2`) y de qué fuente salió cada campo. La propuesta en sí no se guarda.
+- `ai_drafts` anota modelo, versión de las instrucciones (`note-3`) y de qué fuente salió cada campo. La propuesta en sí no se guarda.
 - Auditoría: `ai.source_uploaded`, `ai.draft_generated`, `ai.source_deleted`; leer la fuente cuenta como ver la nota. Sin contenido.
 
 ## 3. Cómo se enciende
@@ -20,10 +20,18 @@ Para probarlo en local sin AWS: `DEV_FAKE_AI=1 npm run dev:local` y `npm run dev
 
 ## 4. Verificado y no verificado
 - Verificado: pruebas de la ruta (no toca la nota, borra al firmar, otra práctica no llega), y el flujo en un navegador con un modelo simulado.
-- Contra Ergo (30 dic): los 20 casos en las dos formas, sin alertas; al leerlos apareció un sentido invertido y comentarios sobre "la fuente" dentro de la nota. Las instrucciones `note-2` lo corrigen; **esa versión no se ha corrido contra Ergo**.
+- Contra Ergo (30 dic): los 20 casos en las dos formas, sin alertas; al leerlos apareció un sentido invertido y comentarios sobre "la fuente" dentro de la nota. Las instrucciones `note-2` lo corrigen; `note-3` añade las instrucciones de la terapeuta. **Ninguna de las dos se ha corrido contra Ergo.**
 
 ## 5. Pendiente
 - Resaltar de qué frase salió cada párrafo.
 - Archivos `.docx` y `.pdf`.
 - El interruptor por práctica (módulo `assistant`) de la spec: hoy manda solo la integración.
-- Voz: dictado y transcripción de la teleconsulta (fase 2).
+- Transcripción de la teleconsulta.
+
+## 6. Dictado (30 dic)
+Es **la voz de la terapeuta, después de la sesión**, para contar lo que pasó o pedir cómo quiere la nota. No captura sesiones.
+- Botón **Dictate / Dictar** en las dos cajas del panel. La caja "¿Cómo la quiere?" es la única cuyo contenido el modelo sigue como instrucción; lo pegado o subido nunca lo es.
+- El audio va del navegador a Amazon Transcribe (es-US y en-US) con una URL firmada de 5 minutos; no pasa por el servidor ni se guarda. Máximo 10 minutos seguidos.
+- Falla cerrado: sin la política de exclusión de servicios de IA en la organización, no se firma la URL.
+- **Apagado por defecto.** Se enciende con `cdk deploy ... -c enableDictation=true` (junto a `enableAi=true`). Eso añade la integración `ai_dictation` y dos permisos.
+- Verificado: pruebas y un navegador con micrófono falso y Transcribe simulado. **Sin verificar contra Transcribe real.**

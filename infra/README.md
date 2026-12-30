@@ -80,6 +80,8 @@ Contexto opcional: `enableGuardDuty` (false), `githubRepo`, `githubEnvironment`,
 
 **IA (`-c enableAi=true`)**: añade `ai_bedrock` a `ENABLED_INTEGRATIONS`, le pasa a la app `BEDROCK_REGION` y `BEDROCK_MODEL`, y da al rol de la tarea solo `bedrock:InvokeModel` sobre **un** modelo (`aiModel`, por su perfil de EE. UU.; Claude o Amazon Ergo, p. ej. `-c aiModel=us.amazon.ergo-1.0`) y `bedrock:GetAccountDataRetention` (leer la retención, nunca cambiarla). También hay que repetir la bandera en cada `cdk deploy`. **Antes** de encenderla: los pasos de `docs/psycrm/RESULTADOS_IA_BASE.md` §3.
 
+**Dictado (`-c enableDictation=true`, junto a la IA)**: añade `ai_dictation` y los permisos `transcribe:StartStreamTranscriptionWebSocket` y `organizations:DescribeEffectivePolicy`. La app no firma la URL de audio si la organización no tiene la exclusión de servicios de IA. Se repite en cada `cdk deploy`.
+
 **CI/CD**: crea el entorno `production` en GitHub (con aprobación manual) y la variable de repositorio `AWS_DEPLOY_ROLE_ARN` con la salida `DeployRoleArn`. El workflow registra revisiones nuevas de las definiciones de tarea fuera de CDK; por eso, al volver a ejecutar `cdk deploy`, pasa `-c imageTag=<sha en producción>` o volverá a la imagen anterior.
 
 ## Verificado y no verificado

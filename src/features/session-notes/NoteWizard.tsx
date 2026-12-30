@@ -247,11 +247,15 @@ function Wizard({ loc, contactId, loaded, initialAppointmentId, requestedType }:
 
   // ---- AI drafts (only where the installation has them, and only before signing) -------
   const [aiAvailable, setAiAvailable] = useState(false)
+  const [canDictate, setCanDictate] = useState(false)
   const [aiNoteId, setAiNoteId] = useState<string | null>(null)
   useEffect(() => {
     api.sessionNotes
       .aiStatus(loc)
-      .then((r) => setAiAvailable(r.available === true))
+      .then((r) => {
+        setAiAvailable(r.available === true)
+        setCanDictate(r.dictation === true)
+      })
       .catch(() => undefined)
   }, [loc])
   // The draft hangs from a saved note: save first.
@@ -451,7 +455,7 @@ function Wizard({ loc, contactId, loaded, initialAppointmentId, requestedType }:
         </div>
       </div>
 
-      {aiNoteId ? <AiDraftPanel loc={loc} noteId={aiNoteId} lang={intakeMode ? 'es' : 'en'} form={form} patch={patch} onClose={() => setAiNoteId(null)} /> : null}
+      {aiNoteId ? <AiDraftPanel loc={loc} noteId={aiNoteId} canDictate={canDictate} lang={intakeMode ? 'es' : 'en'} form={form} patch={patch} onClose={() => setAiNoteId(null)} /> : null}
 
       {confirmOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-labelledby="sign-title">

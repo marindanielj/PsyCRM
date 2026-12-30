@@ -45,6 +45,7 @@ import { operatorAuth } from './middleware/auth'
 import { locationAccess } from './middleware/location-access'
 import { affiliatesRoute } from './routes/affiliates'
 import { type AiClient, bedrockAi } from './lib/ai/client'
+import { type Dictation, transcribeDictation } from './lib/ai/dictation'
 import { assistantRoute } from './routes/assistant'
 import { OperatorsRepo } from './repos/operators-repo'
 import { authRoute } from './routes/auth'
@@ -116,6 +117,8 @@ export interface AppDeps {
   /** Phase 7 hook: fan a trigger event out to its live workflows. */
   /** Claude or Ergo on Bedrock (integration `ai_bedrock`): note drafts. */
   ai?: AiClient
+  /** Amazon Transcribe (integration `ai_dictation`): the therapist's voice after a session. */
+  dictation?: Dictation
   dispatch?: WorkflowDispatch
   /** Claude client for the "Draft from agent" composer button. */
   claude?: ClaudeClient
@@ -205,6 +208,9 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   const revokedBefore = deps.revokedBefore ?? ((operatorId: string) => operatorsRepo.passwordChangedAt(operatorId))
   const auth = () => operatorAuth(deps.sessionSecret, { idleTtlMs, secure: deps.secure, revokedBefore })
 
+  // Dictation needs the drafts it feeds: both integrations, or nothing.
+  const dictation = on.has('ai_dictation') && on.has('ai_bedrock') ? deps.dictation : undefined
+
   {
     // Clinical data: nothing cacheable, nothing embeddable, no referrer leakage
     // (public signing links carry a token in the path), HTTPS pinned. The CSP is
@@ -221,7 +227,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
       imgSrc: ["'self'", 'data:'],
       styleSrc: ["'self'", "'unsafe-inline'"],
       scriptSrc: ["'self'"],
-      connectSrc: ["'self'"],
+      // Her browser streams dictation straight to Transcribe, so the audio never passes through this server.
+      connectSrc: ["'self'", ...(dictation ? [dictation.origin] : [])],
       frameAncestors: ["'none'"],
       baseUri: ["'self'"],
       formAction: ["'self'"],
@@ -425,7 +432,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // autonomous) + the agent's persona, instructions, and knowledge-base facts.
   app.route('/api/loc/:loc/settings', settingsRoute({ db: deps.db }))
   // Clinical session notes: DAP + mental status + mandatory risk assessment, locked after 72 h.
-  app.route('/api/loc/:loc/session-notes', sessionNotesRoute({ db: deps.db, dispatch: deps.dispatch, ai: on.has('ai_bedrock') ? deps.ai : undefined }))
+  app.route('/api/loc/:loc/session-notes', sessionNotesRoute({ db: deps.db, dispatch: deps.dispatch, ai: on.has('ai_bedrock') ? deps.ai : undefined, dictation }))
   // Document templates (versioned, immutable once active) and packets.
   // Settings -> Branding (name, accent colour, logo). Always available: it is configuration, not a module.
   app.route('/api/loc/:loc/branding', brandingRoute({ db: deps.db }))
@@ -560,6 +567,7 @@ async function bootstrap() {
     publicBaseUrl: config.PUBLIC_BASE_URL,
     video: config.CHIME_REGION ? chimeProvider({ region: config.CHIME_REGION }) : undefined,
     ai: has('ai_bedrock') && config.BEDROCK_REGION ? bedrockAi({ region: config.BEDROCK_REGION, models: { fallback: config.BEDROCK_MODEL, byTask: config.BEDROCK_TASK_MODELS } }) : undefined,
+    dictation: has('ai_dictation') && config.BEDROCK_REGION ? transcribeDictation({ region: config.BEDROCK_REGION }) : undefined,
     integrations,
     claude,
     dispatch,

@@ -2757,11 +2757,14 @@ export const api = {
     elevatedRisk: (loc: string) => req<{ elevated: ElevatedRiskClient[] }>(`/loc/${loc}/session-notes/risk/summary`),
     lockingSoon: (loc: string, hours = 24) => req<{ notes: SessionNoteSummary[] }>(`/loc/${loc}/session-notes/locking-soon${qs({ hours })}`),
     /** Whether "Draft with AI" is switched on for this installation. */
-    aiStatus: (loc: string) => req<{ available: boolean }>(`/loc/${loc}/session-notes/ai`),
+    aiStatus: (loc: string) => req<{ available: boolean; dictation: boolean }>(`/loc/${loc}/session-notes/ai`),
     /** The text a draft note was drafted from (erased when it is signed). */
     aiSources: (loc: string, id: string) => req<{ sources: { id: string; kind: string; createdAt: string; text: string }[] }>(`/loc/${loc}/session-notes/${id}/ai-sources`),
     /** A proposal for a draft note; the note itself is not changed. */
-    aiDraft: (loc: string, id: string, source: string) => req<AiDraftResult>(`/loc/${loc}/session-notes/${id}/ai-draft`, { method: 'POST', body: JSON.stringify({ source }) }),
+    aiDraft: (loc: string, id: string, source: string, instructions?: string) =>
+      req<AiDraftResult>(`/loc/${loc}/session-notes/${id}/ai-draft`, { method: 'POST', body: JSON.stringify({ source, instructions: instructions || undefined }) }),
+    /** A short-lived URL to dictate into a draft note. */
+    dictation: (loc: string, id: string, sampleRate: number) => req<{ url: string }>(`/loc/${loc}/session-notes/${id}/dictation`, { method: 'POST', body: JSON.stringify({ sampleRate }) }),
     /** The client's intake status; with `withAnswers`, also their admission questionnaire answers (an audited access). */
     intake: (loc: string, contactId: string, withAnswers = false) =>
       req<{ intake: IntakeStatus; clientAnswers?: IntakeClientAnswers | null }>(`/loc/${loc}/session-notes/intake${qs({ contactId, withAnswers: withAnswers ? 'true' : undefined })}`),

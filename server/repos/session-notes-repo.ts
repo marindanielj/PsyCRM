@@ -605,7 +605,7 @@ export class SessionNotesRepo {
   }
 
   /** Record an access to a note (open, print, open a revision) in the audit log. */
-  async recordAccess(id: string, action: 'note.viewed' | 'note.printed' | 'note.revision_viewed', actor: NoteActor, details: Record<string, unknown> = {}): Promise<boolean> {
+  async recordAccess(id: string, action: 'note.viewed' | 'note.printed' | 'note.revision_viewed' | 'ai.dictation_started', actor: NoteActor, details: Record<string, unknown> = {}): Promise<boolean> {
     const [note] = await this.db.query<{ contact_id: string }>('SELECT contact_id FROM session_notes WHERE location_id = $1 AND id = $2', [this.locationId, id])
     if (!note) return false
     await audit(this.db, this.locationId, { action, entityType: 'session_note', entityId: id, contactId: note.contact_id, details, ...this.auditCtx(actor) })

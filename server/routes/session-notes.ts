@@ -5,6 +5,7 @@ import type { AppEnv } from '../app-env'
 import type { Database } from '../db/database'
 import type { WorkflowDispatch } from '../jobs/workflow-dispatcher'
 import { AiError, type AiClient } from '../lib/ai/client'
+import { type Dictation, DictationError } from '../lib/ai/dictation'
 import { NOTE_PROMPT_VERSION, draftNote, draftSections } from '../lib/ai/note-draft'
 import { todayIn } from '../lib/age'
 import { clientIp } from '../lib/client-ip'
@@ -22,7 +23,9 @@ const missingQuery = z.object({ days: z.coerce.number().int().min(1).max(30).opt
 const latestRiskQuery = z.object({ contactId: z.string().min(1).max(64) })
 
 /** A 50-minute session is about 60 000 characters; this leaves room for a long one. */
-const draftBody = z.object({ source: z.string().trim().min(1).max(200_000), kind: z.enum(['chat', 'file', 'transcript']).default('chat') }).strict()
+const draftBody = z.object({ source: z.string().trim().min(1).max(200_000), kind: z.enum(['chat', 'file', 'transcript']).default('chat'), instructions: z.string().max(4000).optional() }).strict()
+
+const dictationBody = z.object({ sampleRate: z.number().int().min(8000).max(48000) }).strict()
 
 /** What the editor is told when no draft came out. Codes only: the reason can quote the session. */
 const AI_STATUS = { retention_not_none: 503, unavailable: 503, refused: 422, incomplete: 502, invalid_output: 502 } as const
@@ -87,6 +90,8 @@ export function sessionNotesRoute(deps: {
   dispatch?: WorkflowDispatch
   /** Present only when the `ai_bedrock` integration is on; without it there are no drafts. */
   ai?: AiClient
+  /** Present only when the `ai_dictation` integration is on. */
+  dictation?: Dictation
   /** Injectable "today" (YYYY-MM-DD, practice time) for the not-in-the-future check. */
   today?: () => string
 }): Hono<AppEnv> {
@@ -132,7 +137,23 @@ export function sessionNotesRoute(deps: {
 
   // ---- AI drafts --------------------------------------------------------------------
   // Whether the "Draft with AI" button is shown.
-  app.get('/ai', (c) => c.json({ available: deps.ai !== undefined }))
+  app.get('/ai', (c) => c.json({ available: deps.ai !== undefined, dictation: deps.ai !== undefined && deps.dictation !== undefined }))
+
+  // A short-lived URL to dictate into a draft note. Only her voice, after the session; the audio never reaches this server.
+  app.post('/:id/dictation', zValidator('json', dictationBody), async (c) => {
+    if (!deps.ai || !deps.dictation) return c.json({ error: 'not found' }, 404)
+    const note = await repo(c).get(c.req.param('id'))
+    if (!note || note.deleted_at) return c.json({ error: 'not found' }, 404)
+    if (note.status !== 'draft') return c.json({ error: 'note_not_draft' }, 409)
+    try {
+      const url = await deps.dictation.url(c.req.valid('json').sampleRate)
+      await repo(c).recordAccess(note.id, 'ai.dictation_started', actor(c))
+      return c.json({ url })
+    } catch (err) {
+      if (!(err instanceof DictationError)) throw err
+      return c.json({ error: `dictation_${err.code}` }, 503)
+    }
+  })
 
   // What a draft note was drafted from, to read next to it. Reading it is reading clinical text: audited.
   app.get('/:id/ai-sources', async (c) => {
@@ -157,7 +178,7 @@ export function sessionNotesRoute(deps: {
     const note = await repo(c).get(id)
     if (!note || note.deleted_at) return c.json({ error: 'not found' }, 404)
     if (note.status !== 'draft') return c.json({ error: 'note_not_draft' }, 409)
-    const { source, kind } = c.req.valid('json')
+    const { source, kind, instructions } = c.req.valid('json')
     const ctx = { actor: { type: 'operator' as const, id: c.get('operatorId') }, ip: actor(c).ip, userAgent: actor(c).userAgent }
 
     // Kept first, so nothing she wrote is lost if the model fails; erased when she signs.
@@ -167,7 +188,7 @@ export function sessionNotesRoute(deps: {
     const format = isIntakeForm(note) ? ('intake' as const) : ('dap' as const)
     let reply
     try {
-      reply = await draftNote(deps.ai, { kind: format, source })
+      reply = await draftNote(deps.ai, { kind: format, source, instructions })
     } catch (err) {
       if (!(err instanceof AiError)) throw err
       return c.json({ error: `ai_${err.code}` }, AI_STATUS[err.code])

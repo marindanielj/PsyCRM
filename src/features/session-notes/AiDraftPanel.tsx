@@ -6,16 +6,17 @@ import { type AiDraft, type AiDraftResult, ApiError, api } from '../../lib/api'
 import { FUNCTIONING_ROWS, INTAKE_TEXTS, MH_HISTORY_ROWS, PERSONAL_HISTORY_ROWS } from '../../lib/intake-form'
 import { type NoteForm } from './note-utils'
 import { type DraftSection, applySection, draftSections, sectionText } from './ai-draft'
+import { DictateButton } from './DictateButton'
 
 const UI = {
   en: {
     title: 'Draft with AI', close: 'Close', what: 'What happened in the session?', hint: 'Write it in your own words, or paste text. You review everything: nothing goes into the note until you take it.',
-    file: 'Or add a text file (.txt, .vtt)', draft: 'Draft', again: 'Draft again', drafting: 'Drafting… this can take a minute', source: 'What it was drafted from', use: 'Use', append: 'Add below', used: 'Added',
+    file: 'Or add a text file (.txt, .vtt)', how: 'How do you want it? (optional)', howHint: 'For example: shorter, or put the homework first.', draft: 'Draft', again: 'Draft again', drafting: 'Drafting… this can take a minute', source: 'What it was drafted from', use: 'Use', append: 'Add below', used: 'Added',
     missing: 'Not in your text', risk: 'Said about risk — you assess it; the AI leaves it blank', warnings: 'Check these', erased: 'The text is erased when you sign the note.', empty: 'Nothing to draft from this text.',
   },
   es: {
     title: 'Borrador con IA', close: 'Cerrar', what: '¿Qué pasó en la entrevista?', hint: 'Escríbalo con sus palabras o pegue el texto. Usted lo revisa todo: nada entra a la nota hasta que lo tome.',
-    file: 'O añada un archivo de texto (.txt, .vtt)', draft: 'Redactar', again: 'Redactar de nuevo', drafting: 'Redactando… puede tardar un minuto', source: 'De dónde salió', use: 'Usar', append: 'Añadir debajo', used: 'Añadido',
+    file: 'O añada un archivo de texto (.txt, .vtt)', how: '¿Cómo la quiere? (opcional)', howHint: 'Por ejemplo: más breve, o la tarea primero.', draft: 'Redactar', again: 'Redactar de nuevo', drafting: 'Redactando… puede tardar un minuto', source: 'De dónde salió', use: 'Usar', append: 'Añadir debajo', used: 'Añadido',
     missing: 'No está en su texto', risk: 'Dicho sobre riesgo — lo evalúa usted; la IA lo deja en blanco', warnings: 'Revise esto', erased: 'El texto se borra al firmar la nota.', empty: 'No hay nada que redactar con este texto.',
   },
 }
@@ -42,9 +43,10 @@ const PROBLEMS: Record<string, string> = {
  * Source on the left, proposed text on the right. She takes what she wants, one section at a time: there is no "accept all",
  * and what she already wrote is never replaced.
  */
-export function AiDraftPanel({ loc, noteId, lang, form, patch, onClose }: { loc: string; noteId: string; lang: 'en' | 'es'; form: NoteForm; patch: (p: Partial<NoteForm>) => void; onClose: () => void }) {
+export function AiDraftPanel({ loc, noteId, canDictate, lang, form, patch, onClose }: { loc: string; noteId: string; canDictate: boolean; lang: 'en' | 'es'; form: NoteForm; patch: (p: Partial<NoteForm>) => void; onClose: () => void }) {
   const t = UI[lang]
   const [source, setSource] = useState('')
+  const [instructions, setInstructions] = useState('')
   const [result, setResult] = useState<AiDraftResult | null>(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
@@ -66,7 +68,7 @@ export function AiDraftPanel({ loc, noteId, lang, form, patch, onClose }: { loc:
     setBusy(true)
     setProblem(null)
     try {
-      setResult(await api.sessionNotes.aiDraft(loc, noteId, source))
+      setResult(await api.sessionNotes.aiDraft(loc, noteId, source, instructions))
       setUsed(new Set())
     } catch (e) {
       const code = e instanceof ApiError ? e.message : ''
@@ -81,6 +83,9 @@ export function AiDraftPanel({ loc, noteId, lang, form, patch, onClose }: { loc:
     const text = await file.text()
     setSource((s) => (s.trim() ? `${s}\n\n${text}` : text))
   }
+
+  const getUrl = (sampleRate: number) => api.sessionNotes.dictation(loc, noteId, sampleRate).then((r) => r.url)
+  const add = (set: (f: (s: string) => string) => void) => (text: string) => set((s) => (s.trim() ? `${s.trimEnd()} ${text}` : text))
 
   const about: AiDraft | null = result?.draft ?? null
   const sections = result ? draftSections(result) : []
@@ -100,11 +105,16 @@ export function AiDraftPanel({ loc, noteId, lang, form, patch, onClose }: { loc:
           <div>
             <label htmlFor="ai-source" className="text-sm font-semibold text-slate-900">{result ? t.source : t.what}</label>
             <p className="mb-2 mt-1 text-xs text-slate-600">{t.hint} {t.erased}</p>
-            <Textarea id="ai-source" rows={14} maxLength={200000} value={source} onChange={(e) => setSource(e.target.value)} />
+            <Textarea id="ai-source" rows={10} maxLength={200000} value={source} onChange={(e) => setSource(e.target.value)} />
+            {canDictate ? <DictateButton lang={lang} getUrl={getUrl} onText={add(setSource)} /> : null}
             <label className="mt-2 block text-xs text-slate-600">
               {t.file}
               <input type="file" accept=".txt,.vtt,text/plain,text/vtt" className="mt-1 block text-xs" onChange={(e) => void addFile(e.target.files?.[0])} />
             </label>
+            <label htmlFor="ai-how" className="mt-4 block text-sm font-semibold text-slate-900">{t.how}</label>
+            <p className="mb-2 mt-1 text-xs text-slate-600">{t.howHint}</p>
+            <Textarea id="ai-how" rows={2} maxLength={4000} value={instructions} onChange={(e) => setInstructions(e.target.value)} />
+            {canDictate ? <DictateButton lang={lang} getUrl={getUrl} onText={add(setInstructions)} /> : null}
             <Button type="button" className="mt-3" disabled={busy || !source.trim()} onClick={() => void draft()}>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
               {busy ? t.drafting : result ? t.again : t.draft}

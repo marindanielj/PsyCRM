@@ -46,6 +46,8 @@ export interface Settings {
   enableAi: boolean
   /** The model the task role may call, as a US inference profile id. Must match the app's BEDROCK_MODEL. */
   aiModel: string
+  /** The microphone in "Draft with AI" (Amazon Transcribe). Needs enableAi and the organization's AI services opt-out. */
+  enableDictation: boolean
 }
 
 const str = (app: App, k: string): string | undefined => {
@@ -81,6 +83,7 @@ export function readSettings(app: App): Settings {
     sesConfigurationSet: str(app, 'sesConfigurationSet'),
     enableVideo: bool(app, 'enableVideo', false),
     enableAi: bool(app, 'enableAi', false),
+    enableDictation: bool(app, 'enableDictation', false),
     aiModel: str(app, 'aiModel') ?? 'us.anthropic.claude-sonnet-5-6',
   }
 }

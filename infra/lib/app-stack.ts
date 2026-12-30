@@ -77,6 +77,12 @@ export class AppStack extends Construct {
       taskRole.addToPolicy(new iam.PolicyStatement({ actions: ['bedrock:GetAccountDataRetention'], resources: ['*'] }))
     }
 
+    if (settings.enableDictation) {
+      if (!settings.enableAi) throw new Error('enableDictation needs enableAi: dictation feeds the note drafts')
+      // Open a transcription stream, and read (never change) the opt-out policy the app checks first. Neither takes a resource.
+      taskRole.addToPolicy(new iam.PolicyStatement({ actions: ['transcribe:StartStreamTranscriptionWebSocket', 'organizations:DescribeEffectivePolicy'], resources: ['*'] }))
+    }
+
     // ---- task: 0.5 vCPU / 1 GB, ARM64, non-root, read-only root filesystem with a scratch /tmp
     const task = new ecs.FargateTaskDefinition(this, 'Task', {
       family: NAMES.appFamily,
@@ -98,7 +104,7 @@ export class AppStack extends Construct {
         PORT: String(PORT),
         // calendar_sync needs no BAA (only time blocks cross, never client data); ai_bedrock is under the AWS BAA and opt-in.
         // Every other one needs a signed BAA first (docs/psycrm/INTEGRACIONES.md).
-        ENABLED_INTEGRATIONS: settings.enableAi ? 'calendar_sync,ai_bedrock' : 'calendar_sync',
+        ENABLED_INTEGRATIONS: ['calendar_sync', ...(settings.enableAi ? ['ai_bedrock'] : []), ...(settings.enableDictation ? ['ai_dictation'] : [])].join(','),
         AWS_REGION: settings.region,
         PGBOSS_CREATE_SCHEMA: 'false', // db/roles.sql created the schema; the app's role may not create schemas
         PUBLIC_BASE_URL: publicBaseUrl,

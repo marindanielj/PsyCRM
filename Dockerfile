@@ -9,6 +9,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY tsconfig.json vite.config.ts vite.video.config.ts index.html ./
 COPY src ./src
+COPY public ./public
 COPY client-video ./client-video
 # The product name on the sign-in page (before anyone is signed in there is no practice to take it from).
 ARG VITE_APP_NAME=PsyCRM

@@ -29,6 +29,11 @@ export const INTEGRATIONS = {
     mounts: '"Draft with AI" on session notes (POST /api/loc/:loc/session-notes/:id/ai-draft) and `npm run ai:check`. It never turns on what `ai` does',
     vendor: 'AWS (under the BAA already signed), only with the account\'s Bedrock data retention set to `none`',
   },
+  ai_dictation: {
+    label: 'Dictation (Amazon Transcribe)',
+    mounts: 'the microphone in "Draft with AI" (POST /api/loc/:loc/session-notes/:id/dictation). The therapist\'s voice after a session, never the session. Needs `ai_bedrock`',
+    vendor: 'AWS (under the BAA already signed), only with the organization opted out of AI services data use',
+  },
   public_pages: {
     label: 'Public marketing pages',
     mounts: '/api/public/{f,forms,reviews,courses,blog,communities,surveys,proposals,l,ref}',

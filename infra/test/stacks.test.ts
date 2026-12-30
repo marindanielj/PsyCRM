@@ -328,3 +328,15 @@ describe('public service with AI switched on (-c enableAi=true)', () => {
     expect(() => build({ ...WITH_DOMAIN, enableAi: 'true', aiModel: 'global.amazon.ergo-1.0' })).toThrow(/US inference profile/)
   })
 })
+
+describe('dictation (-c enableDictation=true)', () => {
+  it('one transcription action and a read of the opt-out policy, and only with the AI on', () => {
+    const t = build({ ...WITH_DOMAIN, enableAi: 'true', enableDictation: 'true' })
+    const policies = JSON.stringify(t.findResources('AWS::IAM::Policy'))
+    expect(policies).toContain('transcribe:StartStreamTranscriptionWebSocket')
+    expect(policies).toContain('organizations:DescribeEffectivePolicy')
+    expect(JSON.stringify(t.findResources('AWS::ECS::TaskDefinition'))).toContain('calendar_sync,ai_bedrock,ai_dictation')
+    expect(JSON.stringify(build({ ...WITH_DOMAIN, enableAi: 'true' }).findResources('AWS::IAM::Policy'))).not.toContain('transcribe:')
+    expect(() => build({ ...WITH_DOMAIN, enableDictation: 'true' })).toThrow(/needs enableAi/)
+  })
+})
