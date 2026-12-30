@@ -1,24 +1,28 @@
 import { Mic, Square } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Button } from '../../components/ui/button'
 import { ApiError } from '../../lib/api'
 import { audioFrame, readFrame } from './transcribe'
 
 const MAX_MINUTES = 10
 
 const UI = {
-  en: { start: 'Dictate', stop: 'Stop', starting: 'Starting…', note: 'Your voice, after the session. Do not use it to record a session.', mic: 'Could not use your microphone. Check the browser permission.', off: 'Dictation is off: the account has not opted out of AWS using the audio.', failed: 'Dictation stopped. What was already written is kept.' },
-  es: { start: 'Dictar', stop: 'Parar', starting: 'Iniciando…', note: 'Su voz, después de la sesión. No lo use para grabar una sesión.', mic: 'No se pudo usar el micrófono. Revise el permiso del navegador.', off: 'El dictado está apagado: la cuenta no ha excluido el uso del audio por AWS.', failed: 'El dictado se detuvo. Lo ya escrito se conserva.' },
+  en: { start: 'Dictate', stop: 'Stop', starting: 'Starting…', note: 'Dictate your own voice, after the session — not to record a session', mic: 'Could not use your microphone. Check the browser permission.', off: 'Dictation is off: the account has not opted out of AWS using the audio.', failed: 'Dictation stopped. What was already written is kept.' },
+  es: { start: 'Dictar', stop: 'Parar', starting: 'Iniciando…', note: 'Dicte con su voz, después de la sesión — no es para grabar la sesión', mic: 'No se pudo usar el micrófono. Revise el permiso del navegador.', off: 'El dictado está apagado: la cuenta no ha excluido el uso del audio por AWS.', failed: 'El dictado se detuvo. Lo ya escrito se conserva.' },
 }
 
 /** Speak instead of typing: the text lands in the box as each phrase settles. Nothing is recorded or kept as audio. */
-export function DictateButton({ lang, getUrl, onText }: { lang: 'en' | 'es'; getUrl: (sampleRate: number) => Promise<string>; onText: (text: string) => void }) {
+export function DictateButton({ lang, getUrl, onText, onListening }: { lang: 'en' | 'es'; getUrl: (sampleRate: number) => Promise<string>; onText: (text: string) => void; onListening: (on: boolean) => void }) {
   const t = UI[lang]
   const [state, setState] = useState<'idle' | 'starting' | 'on'>('idle')
   const [partial, setPartial] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const stopRef = useRef<(() => void) | null>(null)
   const alive = useRef(true)
+
+  // So the message is not sent with half of it still being heard.
+  useEffect(() => {
+    onListening(state !== 'idle')
+  }, [state, onListening])
 
   // Closing the panel turns the microphone off.
   useEffect(() => {
@@ -108,15 +112,22 @@ export function DictateButton({ lang, getUrl, onText }: { lang: 'en' | 'es'; get
     }
   }
 
+  const action = state === 'on' ? t.stop : state === 'starting' ? t.starting : t.start
   return (
-    <div className="mt-2">
-      <Button type="button" variant="outline" disabled={state === 'starting'} onClick={() => (state === 'on' ? stopRef.current?.() : void start())}>
-        {state === 'on' ? <Square className="h-4 w-4 text-rose-600" /> : <Mic className="h-4 w-4" />}
-        {state === 'on' ? t.stop : state === 'starting' ? t.starting : t.start}
-      </Button>
-      <span className="ml-2 text-xs text-slate-500">{t.note}</span>
-      {partial ? <p className="mt-1 text-sm italic text-slate-500">{partial}</p> : null}
-      {problem ? <p role="alert" className="mt-1 text-sm text-rose-700">{problem}</p> : null}
-    </div>
+    <>
+      {state === 'on' ? <p className="order-first basis-full text-xs text-slate-500">{t.note}</p> : null}
+      {partial ? <p className="order-first basis-full text-sm italic text-slate-500">{partial}</p> : null}
+      {problem ? <p role="alert" className="order-first basis-full text-sm text-rose-700">{problem}</p> : null}
+      <button
+        type="button"
+        aria-label={action}
+        title={state === 'idle' ? t.note : action}
+        disabled={state === 'starting'}
+        onClick={() => (state === 'on' ? stopRef.current?.() : void start())}
+        className={`inline-flex h-9 w-9 items-center justify-center rounded-full ${state === 'on' ? 'bg-rose-100 text-rose-700' : 'text-slate-600 hover:bg-slate-100'}`}
+      >
+        {state === 'on' ? <Square className="h-4 w-4" /> : <Mic className="h-5 w-5" />}
+      </button>
+    </>
   )
 }
