@@ -60,5 +60,11 @@ npm run ai:eval -- us.amazon.ergo-1.0   # escribe ai-eval-us-amazon-ergo-1-0.md
 ```
 Las alertas automáticas solo señalan dónde mirar; que no haya inventos se comprueba leyendo.
 
+### Fase 0 encendida en producción (29 dic 2026)
+- Modelo: `us.amazon.ergo-1.0` (`-c aiModel=us.amazon.ergo-1.0`, que hay que repetir en cada `cdk deploy` junto con `-c enableAi=true`). Sonnet 5.6 sigue sin acceso en la cuenta.
+- Imagen `b166cbc`. `ai:check` en una tarea de ECS: `ai-check ok: us.amazon.ergo-1.0, retention none`.
+- Sin comprobar: las dos políticas de la organización (retención `none` y exclusión de servicios de IA). La segunda es obligatoria antes de transcribir.
+- La app todavía no tiene ninguna pantalla que use la IA.
+
 ## 4. Decisiones que cambian documentos anteriores
 - **D-36** ("la IA nunca toca dinero") cambia: podrá crear cargos y enviar facturas y recibos, siempre con confirmación; nunca anular ni reembolsar. Falta anotarlo en `DECISIONS_ACTIVE.md`, que no está en este repositorio. En el código, la prohibición sigue vigente hasta la fase 3.

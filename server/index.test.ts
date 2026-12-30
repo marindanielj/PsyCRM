@@ -116,7 +116,7 @@ const cookie = () => ({ Cookie: `ol_session=${createSession({ operatorId: 'op1' 
 const MOUNTS: Record<Integration, string[]> = {
   chatwoot: ['/api/webhooks/chatwoot'],
   ai: ['/api/loc/:loc/assistant'],
-  ai_bedrock: [], // nothing yet: note drafts will be the first route
+  ai_bedrock: [], // its route lives under session-notes and answers 404 without it (session-notes-ai.test.ts)
   public_pages: ['/api/public/f', '/api/public/forms', '/api/public/reviews', '/api/public/courses', '/api/public/blog', '/api/public/communities', '/api/public/surveys', '/api/public/proposals', '/api/public/l', '/api/public/ref'],
   payments: ['/api/public/pay'],
   voice: ['/api/public/voice'],

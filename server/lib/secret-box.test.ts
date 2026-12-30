@@ -18,7 +18,7 @@ test('another secret, another label, a tampered value or garbage opens nothing',
   const sealed = seal(URL_TEXT, SECRET, 'calendar-sync-url')
   expect(open(sealed, 'a-different-secret-entirely-0123456789', 'calendar-sync-url')).toBeNull()
   expect(open(sealed, SECRET, 'another-purpose')).toBeNull()
-  const flipped = `${sealed.slice(0, -2)}${sealed.endsWith('A') ? 'B' : 'A'}${sealed.slice(-1)}`
+  const flipped = `${sealed.slice(0, -2)}${sealed.at(-2) === 'A' ? 'B' : 'A'}${sealed.slice(-1)}`
   expect(open(flipped, SECRET, 'calendar-sync-url')).toBeNull()
   expect(open('', SECRET, 'x')).toBeNull()
   expect(open('v1.', SECRET, 'x')).toBeNull()

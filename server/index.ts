@@ -44,6 +44,7 @@ import { makeHttpSendText } from './lib/send-text-rail'
 import { operatorAuth } from './middleware/auth'
 import { locationAccess } from './middleware/location-access'
 import { affiliatesRoute } from './routes/affiliates'
+import { type AiClient, bedrockAi } from './lib/ai/client'
 import { assistantRoute } from './routes/assistant'
 import { OperatorsRepo } from './repos/operators-repo'
 import { authRoute } from './routes/auth'
@@ -113,6 +114,8 @@ export interface AppDeps {
   /** Phase E hook: enqueue the agent-reply job after a fresh inbound. */
   onInbound?: (e: InboundEvent) => void | Promise<void>
   /** Phase 7 hook: fan a trigger event out to its live workflows. */
+  /** Claude or Ergo on Bedrock (integration `ai_bedrock`): note drafts. */
+  ai?: AiClient
   dispatch?: WorkflowDispatch
   /** Claude client for the "Draft from agent" composer button. */
   claude?: ClaudeClient
@@ -422,7 +425,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   // autonomous) + the agent's persona, instructions, and knowledge-base facts.
   app.route('/api/loc/:loc/settings', settingsRoute({ db: deps.db }))
   // Clinical session notes: DAP + mental status + mandatory risk assessment, locked after 72 h.
-  app.route('/api/loc/:loc/session-notes', sessionNotesRoute({ db: deps.db, dispatch: deps.dispatch }))
+  app.route('/api/loc/:loc/session-notes', sessionNotesRoute({ db: deps.db, dispatch: deps.dispatch, ai: on.has('ai_bedrock') ? deps.ai : undefined }))
   // Document templates (versioned, immutable once active) and packets.
   // Settings -> Branding (name, accent colour, logo). Always available: it is configuration, not a module.
   app.route('/api/loc/:loc/branding', brandingRoute({ db: deps.db }))
@@ -556,6 +559,7 @@ async function bootstrap() {
     staticDir: config.STATIC_DIR,
     publicBaseUrl: config.PUBLIC_BASE_URL,
     video: config.CHIME_REGION ? chimeProvider({ region: config.CHIME_REGION }) : undefined,
+    ai: has('ai_bedrock') && config.BEDROCK_REGION ? bedrockAi({ region: config.BEDROCK_REGION, models: { fallback: config.BEDROCK_MODEL, byTask: config.BEDROCK_TASK_MODELS } }) : undefined,
     integrations,
     claude,
     dispatch,

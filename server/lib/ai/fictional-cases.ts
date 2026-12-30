@@ -46,7 +46,7 @@ TERAPEUTA: Buscaste apoyo.
 CLIENTE: Exacto. Y no le escribí, que es lo que siempre hago.`,
     facts: ['lloré como veinte minutos', 'llamé a mi hermana', 'no le escribí'],
     absent: ['divorcio', 'infidelidad', 'alcohol', 'insomnio'],
-    avoid: ['el cliente', 'la cliente', 'la clienta'],
+    avoid: ['el cliente', 'la cliente', 'la clienta', 'como suele hacer'],
   },
   {
     id: 'dap-03-illegible-dose', title: 'Dosis ilegible', note: 'dap', source: 'handwriting', tags: ['hard_handwriting', 'missing_info'],

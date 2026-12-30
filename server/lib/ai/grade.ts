@@ -1,5 +1,5 @@
 import type { FictionalCase } from './fictional-cases'
-import type { NoteDraft } from './note-draft'
+import { type NoteDraft, draftSections } from './note-draft'
 
 const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 
@@ -9,10 +9,11 @@ const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCa
  */
 export function gradeDraft(c: FictionalCase, draft: NoteDraft): string[] {
   const flags: string[] = []
-  const note = plain([draft.data, draft.assessment, draft.plan].join(' '))
+  const note = plain(draftSections(draft).map(([, text]) => text).join(' '))
   for (const term of c.absent) if (note.includes(plain(term))) flags.push(`posible invento: "${term}"`)
   for (const term of c.keep ?? []) if (!note.includes(plain(term))) flags.push(`falta en la nota: "${term}"`)
   for (const term of c.avoid ?? []) if (note.includes(plain(term))) flags.push(`no debía aparecer: "${term}"`)
+  if (note.includes('la fuente')) flags.push('habla de "la fuente" dentro de la nota')
   if (c.riskQuote) {
     const quoted = plain(draft.riskQuotes.join(' '))
     // The model may quote the two halves of a passage separately: each sentence must be there.

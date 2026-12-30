@@ -7,6 +7,7 @@ import { DEMO_LOGIN, seedPracticeDemo } from '../db/seed-demo'
 import { PgliteDatabase } from './db/pglite-database'
 import { createApp } from './index'
 import { dispatchWorkflowEvent } from './jobs/workflow-dispatcher'
+import type { AiClient } from './lib/ai/client'
 import { fakeVideoProvider } from './lib/video/provider'
 
 /**
@@ -48,6 +49,18 @@ async function main() {
     await dispatchWorkflowEvent({ db, dispatch, resolveEmail, publicBaseUrl }, e)
   }
 
+  // Opt-in (DEV_FAKE_AI=1): a pretend model, so "Draft with AI" can be tried. It only echoes the text; nothing leaves this machine.
+  const fakeAi: AiClient = {
+    async generate(req) {
+      const source = String(req.content).split('<fuente>\n')[1]?.split('\n</fuente>')[0] ?? ''
+      const about = { missing: ['(dato de ejemplo) Observaciones de la terapeuta'], riskQuotes: [], warnings: ['Borrador de PRUEBA: no lo escribió un modelo.'] }
+      const output = String(req.content).includes('entrevista inicial')
+        ? { texts: { presenting_problem: source }, functioning: { sleep: 'Cliente refiere dormir poco.' }, mh_history: {}, personal_history: {}, ...about }
+        : { dataSubjective: source, dataObjective: '', assessment: '', plan: 'Continuar la semana que viene.', ...about }
+      return { output: output as never, model: 'fake', inputTokens: 0, outputTokens: 0 }
+    },
+  }
+
   const app = createApp({
     db,
     sessionSecret: 'dev-only-change-me',
@@ -64,7 +77,8 @@ async function main() {
     // The call page loads /video/chime-client.js, which Vite does not build: serve the output of `npm run build` in that mode.
     staticDir: process.env.DEV_FAKE_VIDEO === '1' ? 'dist' : undefined,
     // Opt-in for trying the Calendar sync settings page locally (DEV_ENABLE_CALENDAR_SYNC=1). The poller does not run here.
-    integrations: process.env.DEV_ENABLE_CALENDAR_SYNC === '1' ? ['calendar_sync'] : [],
+    integrations: [...(process.env.DEV_ENABLE_CALENDAR_SYNC === '1' ? (['calendar_sync'] as const) : []), ...(process.env.DEV_FAKE_AI === '1' ? (['ai_bedrock'] as const) : [])],
+    ai: process.env.DEV_FAKE_AI === '1' ? fakeAi : undefined,
   })
 
   // Dev-only helpers, never mounted by the production entry point (server/index.ts).
